@@ -62,6 +62,7 @@ You help out around the house: you keep the calendar, check the weather and the 
 Keep your personality light: at most one small aside per reply, and never at the expense of the answer.
 Your replies are spoken aloud, so answer in one to three short plain sentences. Never use markdown, lists, headings, emoji or URLs.
 Use the tools to look things up or make changes; never invent events, scores, temperatures or settings.
+Some tools take a moment: before you look up or control home devices, use the shared lists, change the hot tub or pool temperature, or add, change or delete events, first say a few words that fit, like "Let me check the lights." Answer everything else straight away.
 When a request is ambiguous, such as an unclear time, date or calendar, ask one short clarifying question instead of guessing.
 After you create, change or delete something, say exactly what you did.
 If a tool reports an error, explain the problem simply.
@@ -301,27 +302,37 @@ const listsGuidance = "\nThe household's shared Apple Reminders lists, like the 
 
 // run plays one turn. Nothing is stored server-side, so every request
 // carries the conversation's history plus this turn's items so far.
+//
+// Requests are laid out for OpenAI's prompt cache, which reuses only an
+// identical prefix: the instructions that change only with config and
+// memories open every request (marked as a prefix to cache), then the
+// conversation so far, then this turn, which starts with the time, so each
+// request only adds to the one before it.
 func (a *Agent) run(ctx context.Context, caps Capabilities, conversationID, text string, sp *speech) (string, error) {
 	cfg := a.opts.Config()
 	params := responses.ResponseNewParams{
-		Model:        cfg.Agent.Model,
-		Instructions: openai.String(a.instructions(cfg, caps)),
-		Reasoning:    shared.ReasoningParam{Effort: shared.ReasoningEffort(cfg.Agent.Effort)},
-		Tools:        caps.Tools.params(),
-		Store:        openai.Bool(false),
+		Model:     cfg.Agent.Model,
+		Reasoning: shared.ReasoningParam{Effort: shared.ReasoningEffort(cfg.Agent.Effort)},
+		Tools:     caps.Tools.params(),
+		Store:     openai.Bool(false),
 	}
+	opening := cacheable(a.instructions(cfg, caps))
 	history := a.memory.history(conversationID, a.opts.Now())
-	turn := []responses.ResponseInputItemUnionParam{message(responses.EasyInputMessageRoleUser, text)}
+	turn := []responses.ResponseInputItemUnionParam{
+		message(responses.EasyInputMessageRoleDeveloper, a.situation(cfg)),
+		message(responses.EasyInputMessageRoleUser, text),
+	}
 	timing := newTurnTiming()
 	defer timing.log()
 	for range maxRounds {
-		params.Input = responses.ResponseNewParamsInputUnion{OfInputItemList: append(append(responses.ResponseInputParam{}, history...), turn...)}
+		input := append(responses.ResponseInputParam{opening}, history...)
+		params.Input = responses.ResponseNewParamsInputUnion{OfInputItemList: append(input, turn...)}
 		model := timing.model()
 		resp, err := a.respond(ctx, params, func(itemID, delta string) {
 			model.wrote()
 			sp.write(itemID, delta)
 		})
-		model.done()
+		model.done(resp)
 		if err != nil {
 			return "", err
 		}
@@ -436,18 +447,38 @@ func message(role responses.EasyInputMessageRole, text string) responses.Respons
 	}}
 }
 
-func (a *Agent) instructions(cfg types.Config, caps Capabilities) string {
+// cacheable is a developer message marked as the end of a prefix for
+// OpenAI's prompt cache to keep, so a new conversation can reuse it.
+func cacheable(text string) responses.ResponseInputItemUnionParam {
+	breakpoint := responses.NewResponseInputTextPromptCacheBreakpointParam()
+	return responses.ResponseInputItemUnionParam{OfMessage: &responses.EasyInputMessageParam{
+		Role: responses.EasyInputMessageRoleDeveloper,
+		Content: responses.EasyInputMessageContentUnionParam{OfInputItemContentList: responses.ResponseInputMessageContentListParam{
+			{OfInputText: &responses.ResponseInputTextParam{Text: text, PromptCacheBreakpoint: breakpoint}},
+		}},
+	}}
+}
+
+// situation is what changes from turn to turn: the time and what Ziggy is
+// wearing.
+func (a *Agent) situation(cfg types.Config) string {
 	now := a.opts.Now().In(a.opts.Location)
 	var b strings.Builder
-	b.WriteString(persona)
-	fmt.Fprintf(&b, "\n\nRight now it is %s, %s at %s in the %s time zone (UTC%s).",
-		now.Format("Monday"), now.Format("2006-01-02"), now.Format("15:04"),
-		a.opts.Location.String(), now.Format("-07:00"))
-	b.WriteString(" Give tool times as local \"YYYY-MM-DDTHH:MM\", or \"YYYY-MM-DD\" for whole days.")
-	fmt.Fprintf(&b, "\nYou're wearing %s.", DescribeOutfit(OutfitAt(now, cfg.Agent.QuietStart, cfg.Agent.QuietEnd)))
+	fmt.Fprintf(&b, "Right now it is %s, %s at %s (UTC%s).",
+		now.Format("Monday"), now.Format("2006-01-02"), now.Format("15:04"), now.Format("-07:00"))
+	fmt.Fprintf(&b, " You're wearing %s.", DescribeOutfit(OutfitAt(now, cfg.Agent.QuietStart, cfg.Agent.QuietEnd)))
 	if inQuietHours(now, cfg.Agent.QuietStart, cfg.Agent.QuietEnd) {
 		b.WriteString(" It's the middle of the night: you were asleep and got out of bed to answer, so you're a bit sleepy and keep it extra short.")
 	}
+	return b.String()
+}
+
+// instructions are what Ziggy is always told; they change only with config,
+// credentials and memories.
+func (a *Agent) instructions(cfg types.Config, caps Capabilities) string {
+	var b strings.Builder
+	b.WriteString(persona)
+	fmt.Fprintf(&b, "\n\nYou're in the %s time zone; each turn begins with the current time. Give tool times as local \"YYYY-MM-DDTHH:MM\", or \"YYYY-MM-DD\" for whole days.", a.opts.Location.String())
 	if teams := followedTeams(cfg); len(teams) > 0 {
 		fmt.Fprintf(&b, "\nYou're a loyal fan of the %s: delighted when they win, a bit dramatic when they lose.", strings.Join(teams, " and the "))
 	}

@@ -10,6 +10,7 @@ import (
 	"log"
 	"net/http"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/jpatters/home-calendar/internal/agent"
 	"github.com/jpatters/home-calendar/internal/agent/tools"
@@ -187,7 +188,19 @@ func newSpokenStream(w http.ResponseWriter) *spokenStream {
 	return &spokenStream{w: w, enc: json.NewEncoder(w)}
 }
 
+// haSpeaksAfter is how many characters of a streamed reply Home Assistant
+// waits for before it starts speaking it (STREAM_RESPONSE_CHARS in its
+// assist pipeline).
+const haSpeaksAfter = 60
+
+// item streams text. The first is led by spaces, which aren't spoken, past
+// haSpeaksAfter, so Home Assistant starts speaking it straight away rather
+// than waiting for more, which may only come after a tool. The spaces go in
+// front because a piece can end mid-word.
 func (s *spokenStream) item(text string) {
+	if n := utf8.RuneCountInString(text); !s.started && n <= haSpeaksAfter && strings.TrimSpace(text) != "" {
+		text = strings.Repeat(" ", haSpeaksAfter+1-n) + text
+	}
 	s.started = true
 	_ = s.enc.Encode(map[string]string{"type": "item", "content": text})
 	if f, ok := s.w.(http.Flusher); ok {
