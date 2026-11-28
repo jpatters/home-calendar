@@ -18,9 +18,13 @@ xcode-select --install          # once, if `xcode-select -p` fails
 brew install go                 # or the installer from go.dev
 git clone https://github.com/jpatters/home-calendar.git
 cd home-calendar
-mkdir -p ~/bin
-go build -o ~/bin/reminders-bridge ./cmd/reminders-bridge
+cmd/reminders-bridge/build.sh    # builds ~/bin/reminders-bridge
 ```
+
+`build.sh` embeds `Info.plist`, which says why the program wants Reminders
+(macOS won't ask on behalf of a program that doesn't), and signs it with a
+fixed identifier so a rebuild keeps the access you granted. A plain
+`go build` produces a binary macOS may refuse without asking.
 
 ## Run it at login
 
@@ -35,7 +39,7 @@ go build -o ~/bin/reminders-bridge ./cmd/reminders-bridge
    ```
 
 4. macOS asks whether `reminders-bridge` may access your Reminders. Allow it.
-   If no prompt appears and `/tmp/reminders-bridge.log` says access isn't
+   If no prompt appears and `~/Library/Logs/reminders-bridge.log` says access isn't
    granted, turn it on in **System Settings → Privacy & Security → Reminders**,
    then restart the service:
 
@@ -48,7 +52,9 @@ LaunchDaemon. EventKit needs the logged-in user. Keep the Mac logged in, and
 set it never to sleep: **System Settings → Energy → Prevent automatic
 sleeping**.
 
-Rebuilding the binary can make macOS ask for Reminders access again.
+If macOS asks again after a rebuild, allow it again. If Reminders access
+stays denied, `tccutil reset Reminders com.home-calendar.reminders-bridge`
+clears the old answer so it asks afresh on the next start.
 
 ## Connect the calendar
 
@@ -63,7 +69,7 @@ Every request needs `Authorization: Bearer <token>`.
 | Request | Answer |
 | --- | --- |
 | `GET /lists` | `[{"id","title"}]` |
-| `GET /lists/{list}/items` | the list's open items, `[{"id","title"}]` (at most 200) |
+| `GET /lists/{list}/items` | the list's open items, `[{"id","title"}]` |
 | `POST /lists/{list}/items` with `{"title":"Milk"}` | the new item |
 | `POST /lists/{list}/items/{item}/complete` | the checked-off item |
 

@@ -3,6 +3,7 @@
 package remindertest
 
 import (
+	"cmp"
 	"fmt"
 	"net/http/httptest"
 	"slices"
@@ -50,6 +51,23 @@ type Store struct {
 	lists []reminders.List
 	items []item
 	next  int
+	fail  error
+	// failWrites fails only Add and Complete.
+	failWrites error
+}
+
+// FailWrites makes every later Add and Complete fail with err.
+func (s *Store) FailWrites(err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.failWrites = err
+}
+
+// Fail makes every later call fail with err, as EventKit failing would.
+func (s *Store) Fail(err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.fail = err
 }
 
 func NewStore(lists ...List) *Store {
@@ -77,12 +95,18 @@ func (s *Store) hasList(id string) bool {
 func (s *Store) Lists() ([]reminders.List, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.fail != nil {
+		return nil, s.fail
+	}
 	return slices.Clone(s.lists), nil
 }
 
 func (s *Store) Items(listID string) ([]reminders.Item, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.fail != nil {
+		return nil, s.fail
+	}
 	if !s.hasList(listID) {
 		return nil, bridge.ErrNotFound
 	}
@@ -98,6 +122,9 @@ func (s *Store) Items(listID string) ([]reminders.Item, error) {
 func (s *Store) Add(listID, title string) (reminders.Item, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := cmp.Or(s.fail, s.failWrites); err != nil {
+		return reminders.Item{}, err
+	}
 	if !s.hasList(listID) {
 		return reminders.Item{}, bridge.ErrNotFound
 	}
@@ -108,6 +135,9 @@ func (s *Store) Add(listID, title string) (reminders.Item, error) {
 func (s *Store) Complete(listID, itemID string) (reminders.Item, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := cmp.Or(s.fail, s.failWrites); err != nil {
+		return reminders.Item{}, err
+	}
 	for i, it := range s.items {
 		if it.id == itemID && it.list == listID && !it.done {
 			s.items[i].done = true

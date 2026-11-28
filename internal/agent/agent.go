@@ -234,7 +234,7 @@ func (a *Agent) Snapshot() *types.AgentSnapshot {
 }
 
 // listsGuidance is added to the instructions when the list tools are there.
-const listsGuidance = "\nThe household's shared Apple Reminders lists, like the grocery list, come from get_lists. Add to them with add_to_list and check things off with check_off, then say exactly what changed, like \"I added bread; milk was already on the list.\""
+const listsGuidance = "\nThe household's shared Apple Reminders lists, like the grocery list, come from get_lists. Add to them with add_to_list and check things off with check_off, then say exactly what changed and anything that couldn't be done, like \"I added bread; milk was already on the list.\""
 
 // run plays one turn. Nothing is stored server-side, so every request
 // carries the conversation's history plus this turn's items so far.

@@ -1,6 +1,8 @@
 package tools_test
 
 import (
+	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -22,6 +24,27 @@ func listDeps(t *testing.T) (tools.Deps, *remindertest.Server) {
 	d := withConfig(baseDeps(t), func(c *types.Config) { c.Agent.ReminderLists = []string{"groc"} })
 	d.Lists = reminders.New(mac.URL, remindertest.Token)
 	return d, mac
+}
+
+type listResult struct {
+	List          string   `json:"list"`
+	Added         []string `json:"added"`
+	AlreadyOnList []string `json:"already_on_list"`
+	CheckedOff    []string `json:"checked_off"`
+	NotFound      []string `json:"not_found"`
+	Failed        []struct {
+		Item  string `json:"item"`
+		Error string `json:"error"`
+	} `json:"failed"`
+}
+
+func decodeList(t *testing.T, out string) listResult {
+	t.Helper()
+	var r listResult
+	if err := json.Unmarshal([]byte(out), &r); err != nil {
+		t.Fatalf("decode %s: %v", out, err)
+	}
+	return r
 }
 
 func TestGetListsShowsOnlyTheSharedListsAndTheirOpenItems(t *testing.T) {
@@ -49,7 +72,8 @@ func TestAddToListAddsNewItemsAndSkipsOnesAlreadyThere(t *testing.T) {
 	if got := mac.Store.Open("groc"); !slices.Equal(got, []string{"Milk", "Eggs", "Bread"}) {
 		t.Errorf("Groceries = %v, want Bread added once and Milk not doubled", got)
 	}
-	if !strings.Contains(out, `"added":["Bread"]`) || !strings.Contains(out, `"already_on_list":["milk"]`) {
+	got := decodeList(t, out)
+	if !slices.Equal(got.Added, []string{"Bread"}) || !slices.Equal(got.AlreadyOnList, []string{"milk"}) {
 		t.Errorf("result = %s, want it to say what was added and what was already there", out)
 	}
 }
@@ -63,7 +87,8 @@ func TestCheckOffCompletesItemsAndSaysWhich(t *testing.T) {
 	if got := mac.Store.Open("groc"); !slices.Equal(got, []string{"Milk"}) {
 		t.Errorf("Groceries = %v, want Eggs checked off", got)
 	}
-	if !strings.Contains(out, `"checked_off":["Eggs"]`) || !strings.Contains(out, `"not_found":["item-404"]`) {
+	got := decodeList(t, out)
+	if !slices.Equal(got.CheckedOff, []string{"Eggs"}) || !slices.Equal(got.NotFound, []string{"item-404"}) {
 		t.Errorf("result = %s, want what was checked off and what wasn't found", out)
 	}
 }
@@ -109,5 +134,45 @@ func TestListToolsAreOnlyOfferedWhenRemindersIsConnected(t *testing.T) {
 		if slices.Contains(names(baseDeps(t)), name) {
 			t.Errorf("%s offered without Reminders", name)
 		}
+	}
+}
+
+func TestAFailureOnTheMacDoesntRevealOtherLists(t *testing.T) {
+	d, mac := listDeps(t)
+	mac.Store.Fail(errors.New("list not found: Groceries (available: Groceries, Private)"))
+
+	err := mustFail(t, d, "get_lists", `{}`)
+
+	if strings.Contains(err.Error(), "Private") {
+		t.Errorf("err = %v, names a list Ziggy can't use", err)
+	}
+	if !strings.Contains(err.Error(), "Reminders on the Mac") {
+		t.Errorf("err = %v, want it to say Reminders on the Mac failed", err)
+	}
+}
+
+func TestAddToListKeepsGoingPastAnItemThatFailsAndSaysWhich(t *testing.T) {
+	d, mac := listDeps(t)
+	long := strings.Repeat("x", 400)
+
+	got := decodeList(t, mustCall(t, d, "add_to_list", `{"list_id":"groc","items":["Bread","`+long+`","Jam"]}`))
+
+	if open := mac.Store.Open("groc"); !slices.Equal(open, []string{"Milk", "Eggs", "Bread", "Jam"}) {
+		t.Errorf("Groceries = %v, want Bread and Jam added", open)
+	}
+	if !slices.Equal(got.Added, []string{"Bread", "Jam"}) || len(got.Failed) != 1 || got.Failed[0].Item != long || got.Failed[0].Error == "" {
+		t.Errorf("result = %+v, want Bread and Jam added and the long one failed with a reason", got)
+	}
+}
+
+func TestCheckOffSaysWhichItemsFailed(t *testing.T) {
+	d, mac := listDeps(t)
+	eggs := mac.Store.ItemID("groc", "Eggs")
+	mac.Store.FailWrites(errors.New("EventKit is unhappy"))
+
+	got := decodeList(t, mustCall(t, d, "check_off", `{"list_id":"groc","item_ids":["`+eggs+`"]}`))
+
+	if len(got.Failed) != 1 || got.Failed[0].Item != eggs || len(got.CheckedOff) != 0 {
+		t.Errorf("result = %+v, want the item reported as failed", got)
 	}
 }

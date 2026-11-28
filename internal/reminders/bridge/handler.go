@@ -17,8 +17,12 @@ import (
 // that list, or is already done).
 var ErrNotFound = errors.New("not found")
 
-// MaxItems caps how many open items a list answers with.
-const MaxItems = 200
+// sayable is an error the service words itself. It is safe to pass on;
+// EventKit's own errors can name every list on the Mac, so they're only
+// logged.
+type sayable string
+
+func (e sayable) Error() string { return string(e) }
 
 // maxTitle bounds an added item's title.
 const maxTitle = 300
@@ -46,9 +50,6 @@ func Handler(store Store, token string) http.Handler {
 	})
 	mux.HandleFunc("GET /lists/{list}/items", func(w http.ResponseWriter, r *http.Request) {
 		items, err := store.Items(r.PathValue("list"))
-		if len(items) > MaxItems {
-			items = items[:MaxItems]
-		}
 		answer(w, items, err)
 	})
 	mux.HandleFunc("POST /lists/{list}/items", func(w http.ResponseWriter, r *http.Request) {
@@ -87,7 +88,12 @@ func answer(w http.ResponseWriter, v any, err error) {
 		writeError(w, http.StatusNotFound, "not found")
 	case err != nil:
 		log.Printf("reminders: %v", err)
-		writeError(w, http.StatusInternalServerError, "Reminders on the Mac failed: "+err.Error())
+		var said sayable
+		if errors.As(err, &said) {
+			writeError(w, http.StatusInternalServerError, string(said))
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "Reminders on the Mac couldn't do that; the Mac's reminders-bridge log has the details")
 	default:
 		writeJSON(w, http.StatusOK, v)
 	}

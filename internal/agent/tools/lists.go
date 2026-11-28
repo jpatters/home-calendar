@@ -75,6 +75,13 @@ func getLists(d Deps) agent.Tool {
 	}
 }
 
+// failure is an item the Mac couldn't change, and why. A batch carries on
+// past one, so Ziggy can say exactly what did change.
+type failure struct {
+	Item  string `json:"item"`
+	Error string `json:"error"`
+}
+
 type addArgs struct {
 	ListID string   `json:"list_id"`
 	Items  []string `json:"items"`
@@ -101,7 +108,7 @@ func addToList(d Deps) agent.Tool {
 			if err != nil {
 				return nil, err
 			}
-			added, already := []string{}, []string{}
+			added, already, failed := []string{}, []string{}, []failure{}
 			for _, title := range a.Items {
 				if strings.TrimSpace(title) == "" {
 					continue
@@ -112,12 +119,13 @@ func addToList(d Deps) agent.Tool {
 				}
 				item, err := d.Lists.Add(ctx, list.ID, title)
 				if err != nil {
-					return nil, err
+					failed = append(failed, failure{title, err.Error()})
+					continue
 				}
 				open = append(open, item)
 				added = append(added, item.Title)
 			}
-			return map[string]any{"list": list.Title, "added": added, "already_on_list": already}, nil
+			return map[string]any{"list": list.Title, "added": added, "already_on_list": already, "failed": failed}, nil
 		},
 	}
 }
@@ -140,7 +148,7 @@ func checkOff(d Deps) agent.Tool {
 			if err != nil {
 				return nil, err
 			}
-			done, missing := []string{}, []string{}
+			done, missing, failed := []string{}, []string{}, []failure{}
 			for _, id := range a.ItemIDs {
 				item, err := d.Lists.Complete(ctx, list.ID, id)
 				if errors.Is(err, reminders.ErrNotFound) {
@@ -148,11 +156,12 @@ func checkOff(d Deps) agent.Tool {
 					continue
 				}
 				if err != nil {
-					return nil, err
+					failed = append(failed, failure{id, err.Error()})
+					continue
 				}
 				done = append(done, item.Title)
 			}
-			return map[string]any{"list": list.Title, "checked_off": done, "not_found": missing}, nil
+			return map[string]any{"list": list.Title, "checked_off": done, "not_found": missing, "failed": failed}, nil
 		},
 	}
 }

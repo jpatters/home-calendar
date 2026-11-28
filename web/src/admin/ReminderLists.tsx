@@ -10,9 +10,11 @@ interface Props {
 }
 
 // The Mac's Reminders lists, ticked for the ones Ziggy may read and change.
+// A failed load (the Mac asleep, say) can be retried.
 export default function ReminderLists({ macURL, value, onChange }: Props) {
   const [lists, setLists] = useState<ReminderList[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
@@ -29,7 +31,7 @@ export default function ReminderLists({ macURL, value, onChange }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [macURL]);
+  }, [macURL, attempt]);
 
   const toggle = (id: string, on: boolean) =>
     onChange(on ? [...value, id] : value.filter((v) => v !== id));
@@ -37,7 +39,13 @@ export default function ReminderLists({ macURL, value, onChange }: Props) {
   return (
     <fieldset>
       <legend>Lists Ziggy can use</legend>
-      {error && <div className="error">{error}</div>}
+      {!lists && !error && <div className="hint">Loading lists…</div>}
+      {error && (
+        <div className="credential-row">
+          <span className="error">{error}</span>
+          <button onClick={() => setAttempt((n) => n + 1)}>Try again</button>
+        </div>
+      )}
       {lists?.length === 0 && <div className="hint">The Mac has no Reminders lists.</div>}
       {lists?.map((l) => (
         <label key={l.id} className="toggle">

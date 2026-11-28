@@ -22,8 +22,8 @@
 	<key>KeepAlive</key>
 	<true/>
 	<key>StandardOutPath</key>
-	<string>/tmp/reminders-bridge.log</string>
+	<string>/Users/YOU/Library/Logs/reminders-bridge.log</string>
 	<key>StandardErrorPath</key>
-	<string>/tmp/reminders-bridge.log</string>
+	<string>/Users/YOU/Library/Logs/reminders-bridge.log</string>
 </dict>
 </plist>

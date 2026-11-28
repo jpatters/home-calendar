@@ -25,9 +25,9 @@ type AuthStatus struct {
 	APIKey  SecretStatus  `json:"apiKey"`
 	Google  GoogleStatus  `json:"google"`
 	// HomeAssistant shows the instance URL but never the token.
-	HomeAssistant HomeAssistantStatus `json:"homeAssistant"`
+	HomeAssistant ServiceStatus `json:"homeAssistant"`
 	// Reminders shows the Mac's Reminders service URL but never the token.
-	Reminders HomeAssistantStatus `json:"reminders"`
+	Reminders ServiceStatus `json:"reminders"`
 	// Warning is set only on a sign-out whose remote revocation could not
 	// be confirmed.
 	Warning string `json:"warning,omitempty"`
@@ -43,9 +43,9 @@ type SecretStatus struct {
 	FromEnv bool `json:"fromEnv"`
 }
 
-// HomeAssistantStatus is a connection to a household service: whether it is
+// ServiceStatus is a connection to a household service: whether it is
 // set, by whom, and its address.
-type HomeAssistantStatus struct {
+type ServiceStatus struct {
 	Set     bool   `json:"set"`
 	FromEnv bool   `json:"fromEnv"`
 	URL     string `json:"url"`
@@ -73,10 +73,10 @@ func (s *Server) authStatus() AuthStatus {
 		Google:  GoogleStatus{Set: google.Value != "", FromEnv: google.FromEnv},
 	}
 	if ha := s.secrets.HomeAssistant(); ha.Token != "" {
-		st.HomeAssistant = HomeAssistantStatus{Set: true, FromEnv: ha.FromEnv, URL: ha.URL}
+		st.HomeAssistant = ServiceStatus{Set: true, FromEnv: ha.FromEnv, URL: ha.URL}
 	}
 	if rem := s.secrets.Reminders(); rem.Token != "" {
-		st.Reminders = HomeAssistantStatus{Set: true, FromEnv: rem.FromEnv, URL: rem.URL}
+		st.Reminders = ServiceStatus{Set: true, FromEnv: rem.FromEnv, URL: rem.URL}
 	}
 	switch {
 	case cg.SignedIn:

@@ -335,6 +335,8 @@ assigns IDs, and triggers an immediate refresh.
 | PUT/DELETE | `/api/agent/auth/api-key` | Save (`{"key": "..."}`) or clear the OpenAI API key |
 | PUT/DELETE | `/api/agent/auth/google`  | Save (`{"json": "..."}`) or clear the Google service account key |
 | PUT/DELETE | `/api/agent/auth/home-assistant` | Connect (`{"url": "...", "token": "..."}`, checked against Home Assistant first) or disconnect Home Assistant |
+| PUT/DELETE | `/api/agent/auth/reminders` | Connect (`{"url": "...", "token": "..."}`, checked against the Mac's Reminders service first) or disconnect Apple Reminders |
+| GET    | `/api/agent/reminders/lists`  | The connected Mac's Reminders lists (`[{"id","title"}]`), for choosing which ones Ziggy can use |
 | GET/POST   | `/api/agent/memories`     | List Ziggy's memories (`{"memories": [...]}`) or add one (`{"text": "..."}`) |
 | PUT/DELETE | `/api/agent/memories/{id}` | Edit (`{"text": "..."}`) or delete a memory |
 | GET    | `/api/ws`                     | WebSocket: snapshot + live updates        |
@@ -398,6 +400,7 @@ admin saves config. The client reconnects with exponential backoff.
 | `OPENAI_API_KEY`              | (none)              | Optional. Overrides the API key saved in admin (it then can't be changed there). |
 | `GOOGLE_SERVICE_ACCOUNT_JSON` | (none)              | Optional. Overrides the Google service account saved in admin, as the JSON itself or a path to the file. |
 | `HOME_ASSISTANT_URL` / `HOME_ASSISTANT_TOKEN` | (none) | Optional. Override the Home Assistant connection saved in admin (both are used when the token is set). |
+| `REMINDERS_URL` / `REMINDERS_TOKEN` | (none) | Optional. Override the Apple Reminders (Mac service) connection saved in admin (both are used when the token is set). |
 | `TZ`                          | weather location's zone, else UTC | IANA time zone (e.g. `America/Halifax`). When unset or empty, the server uses the weather location's time zone from config (read at startup), so Ziggy reads and books times in local time. |
 
 ## Assistant setup (Ziggy)
@@ -466,6 +469,17 @@ key" or "Not connected").
       blind's **Show as** if it's look-only by mistake. Exposed scenes and
       scripts can do anything, so keep any that unlock or open things
       unexposed, along with relays for doors.
+   **Shared lists (optional).** To let Ziggy read the grocery list (or any
+   Apple Reminders list), add to it and check things off, run
+   `reminders-bridge` on a Mac that stays on and is signed in to the iCloud
+   account that owns the list. Apple has no online API for Reminders, so the
+   Mac does the work through EventKit, and iCloud syncs every change to
+   everyone's iPhones. Setup is in
+   [`cmd/reminders-bridge/README.md`](cmd/reminders-bridge/README.md). Then,
+   under **Assistant → Apple Reminders**, enter the Mac's address
+   (e.g. `http://192.168.1.30:8787`) and token, press **Connect**, tick the
+   lists Ziggy can use under **Lists Ziggy can use**, and press **Save**. He
+   can't see any list you didn't tick.
 5. **Turn Ziggy on** in the admin **Assistant** tab, pick the model,
    reasoning effort and quiet hours, and press **Save**. **Voice delay** holds
    Ziggy's talking animation back on questions asked aloud, so it starts with
@@ -502,8 +516,8 @@ never sent to the displays; back it up with `config.json`.
 Credentials are stored in `secrets.json` next to `config.json` (with Docker,
 `/data/secrets.json`), readable only by the server's user. Back it up along
 with `config.json` and keep it private. The environment variables
-`OPENAI_API_KEY`, `GOOGLE_SERVICE_ACCOUNT_JSON` and `HOME_ASSISTANT_URL` /
-`HOME_ASSISTANT_TOKEN` still work as optional
+`OPENAI_API_KEY`, `GOOGLE_SERVICE_ACCOUNT_JSON`, `HOME_ASSISTANT_URL` /
+`HOME_ASSISTANT_TOKEN` and `REMINDERS_URL` / `REMINDERS_TOKEN` still work as optional
 overrides; when one is set, admin shows that field as set by the environment
 and it can't be edited there.
 

@@ -49,7 +49,16 @@ func New(baseURL, token string) *Client {
 
 func (c *Client) Lists(ctx context.Context) ([]List, error) {
 	var out []List
-	return out, c.do(ctx, http.MethodGet, "/lists", nil, &out)
+	err := c.do(ctx, http.MethodGet, "/lists", nil, &out)
+	if errors.Is(err, ErrNotFound) {
+		// The service always has /lists.
+		return nil, c.notService()
+	}
+	return out, err
+}
+
+func (c *Client) notService() error {
+	return fmt.Errorf("something answered at %s, but it isn't the Reminders service", c.host)
 }
 
 // Items returns a list's open items.
@@ -95,7 +104,7 @@ func (c *Client) do(ctx context.Context, method, path string, body, out any) err
 	if err != nil {
 		return fmt.Errorf("couldn't reach the Reminders service at %s", c.host)
 	}
-	notService := fmt.Errorf("something answered at %s, but it isn't the Reminders service", c.host)
+	notService := c.notService()
 	if !strings.HasPrefix(res.Header.Get("Content-Type"), "application/json") {
 		return notService
 	}

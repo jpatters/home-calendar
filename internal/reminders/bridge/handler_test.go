@@ -1,9 +1,8 @@
 package bridge_test
 
 import (
-	"encoding/json"
-	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/jpatters/home-calendar/internal/reminders/remindertest"
@@ -37,17 +36,29 @@ func TestEveryRequestNeedsTheToken(t *testing.T) {
 	}
 }
 
-func TestALongListIsCutOff(t *testing.T) {
-	var items []string
-	for i := range 250 {
-		items = append(items, fmt.Sprintf("thing %d", i))
-	}
-	srv := remindertest.New(t, remindertest.List{ID: "L1", Title: "Groceries", Items: items})
-	var got []map[string]any
-	if err := json.NewDecoder(get(t, srv.URL+"/lists/L1/items", remindertest.Token).Body).Decode(&got); err != nil {
+func post(t *testing.T, url, body string) *http.Response {
+	t.Helper()
+	req, _ := http.NewRequest(http.MethodPost, url, strings.NewReader(body))
+	req.Header.Set("Authorization", "Bearer "+remindertest.Token)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 200 {
-		t.Fatalf("got %d items, want 200", len(got))
+	t.Cleanup(func() { res.Body.Close() })
+	return res
+}
+
+func TestAddedTitlesAreTidiedAndBlankOrHugeOnesRefused(t *testing.T) {
+	srv := remindertest.New(t, remindertest.List{ID: "L1", Title: "Groceries"})
+	for _, body := range []string{`{"title":"   "}`, `{"title":"` + strings.Repeat("a", 301) + `"}`, `not json`} {
+		if res := post(t, srv.URL+"/lists/L1/items", body); res.StatusCode != http.StatusBadRequest {
+			t.Errorf("POST %.40s = %d, want 400", body, res.StatusCode)
+		}
+	}
+	if res := post(t, srv.URL+"/lists/L1/items", `{"title":"  oat \n milk "}`); res.StatusCode != http.StatusOK {
+		t.Fatalf("POST = %d", res.StatusCode)
+	}
+	if got := srv.Store.Open("L1"); len(got) != 1 || got[0] != "oat milk" {
+		t.Fatalf("open = %q, want just \"oat milk\"", got)
 	}
 }

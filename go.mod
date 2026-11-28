@@ -3,6 +3,7 @@ module github.com/jpatters/home-calendar
 go 1.26.0
 
 require (
+	github.com/BRO3886/go-eventkit v0.16.0
 	github.com/arran4/golang-ical v0.3.2
 	github.com/coder/websocket v1.8.15
 	github.com/google/uuid v1.6.0
@@ -15,7 +16,6 @@ require (
 	cloud.google.com/go/auth v0.20.0 // indirect
 	cloud.google.com/go/auth/oauth2adapt v0.2.8 // indirect
 	cloud.google.com/go/compute/metadata v0.9.0 // indirect
-	github.com/BRO3886/go-eventkit v0.16.0 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/felixge/httpsnoop v1.0.4 // indirect
 	github.com/go-logr/logr v1.4.3 // indirect

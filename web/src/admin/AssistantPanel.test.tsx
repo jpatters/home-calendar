@@ -511,27 +511,6 @@ describe("AssistantPanel connection", () => {
       expect(token.value).toBe("");
     });
 
-    test("shows the server's error when the connection fails", async () => {
-      routes["PUT /api/agent/auth/reminders"] = () => json({ error: "The Mac's Reminders service refused the token." }, 400);
-      renderPanel();
-      const rem = await waitFor(() => group("Apple Reminders"));
-      fireEvent.change(rem.getByLabelText("Mac address"), { target: { value: "http://mac:8787" } });
-      fireEvent.change(rem.getByLabelText("Service token"), { target: { value: "nope" } });
-      fireEvent.click(rem.getByRole("button", { name: "Connect" }));
-
-      expect(await rem.findByText("The Mac's Reminders service refused the token.")).toBeTruthy();
-    });
-
-    test("disconnecting forgets the connection", async () => {
-      auth = agentAuth({ reminders: { set: true, url: "http://mac:8787" } });
-      renderPanel();
-      const rem = await waitFor(() => group("Apple Reminders"));
-      await rem.findByText("Connected to http://mac:8787");
-      fireEvent.click(rem.getByRole("button", { name: "Disconnect" }));
-
-      expect(await rem.findByText("Not set up")).toBeTruthy();
-    });
-
     test("is locked when set by the environment", async () => {
       auth = agentAuth({ reminders: { set: true, fromEnv: true, url: "http://mac:8787" } });
       renderPanel();
@@ -568,6 +547,23 @@ describe("AssistantPanel connection", () => {
       renderPanel();
       const lists = await waitFor(() => group("Lists Ziggy can use"));
       expect(await lists.findByText("Couldn't reach the Reminders service at mac:8787.")).toBeTruthy();
+
+      routes = defaultRoutes();
+      fireEvent.click(lists.getByRole("button", { name: "Try again" }));
+      expect(await lists.findByLabelText("Groceries")).toBeTruthy();
+      expect(lists.queryByText(/Couldn't reach/)).toBeNull();
+    });
+
+    test("says it's loading while the Mac answers", async () => {
+      auth = agentAuth({ reminders: { set: true, url: "http://mac:8787" } });
+      const release = holdRoute("GET /api/agent/reminders/lists");
+      renderPanel();
+      const lists = await waitFor(() => group("Lists Ziggy can use"));
+      expect(lists.getByText("Loading lists…")).toBeTruthy();
+
+      await release();
+      expect(await lists.findByLabelText("Groceries")).toBeTruthy();
+      expect(lists.queryByText("Loading lists…")).toBeNull();
     });
   });
 

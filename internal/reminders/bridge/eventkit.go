@@ -3,14 +3,35 @@ package bridge
 import (
 	"errors"
 	"fmt"
+	"log"
 	"slices"
 
 	ek "github.com/BRO3886/go-eventkit/reminders"
 	"github.com/jpatters/home-calendar/internal/reminders"
 )
 
+// eventKit is the part of go-eventkit the store uses.
+type eventKit interface {
+	Lists() ([]ek.List, error)
+	// OpenIn returns the open reminders on every list titled title (matched
+	// case-insensitively): go-eventkit filters lists by title, not id.
+	OpenIn(title string) ([]ek.Reminder, error)
+	// Reminder finds a reminder by id or id prefix.
+	Reminder(id string) (*ek.Reminder, error)
+	// CreateReminder creates on the first list titled ListName.
+	CreateReminder(ek.CreateReminderInput) (*ek.Reminder, error)
+	CompleteReminder(id string) (*ek.Reminder, error)
+	DeleteReminder(id string) error
+}
+
+type kit struct{ *ek.Client }
+
+func (k kit) OpenIn(title string) ([]ek.Reminder, error) {
+	return k.Reminders(ek.WithList(title), ek.WithCompleted(false))
+}
+
 // EventKit is the Store backed by the Mac's Reminders, through EventKit.
-type EventKit struct{ c *ek.Client }
+type EventKit struct{ c eventKit }
 
 // NewEventKit asks macOS for Reminders access. It returns ek.ErrAccessDenied
 // when access isn't granted and ek.ErrUnsupported off macOS.
@@ -19,7 +40,7 @@ func NewEventKit() (*EventKit, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &EventKit{c: c}, nil
+	return &EventKit{c: kit{c}}, nil
 }
 
 func (e *EventKit) Lists() ([]reminders.List, error) {
@@ -47,16 +68,20 @@ func (e *EventKit) list(id string) (ek.List, error) {
 }
 
 func (e *EventKit) Items(listID string) ([]reminders.Item, error) {
-	if _, err := e.list(listID); err != nil {
-		return nil, err
-	}
-	rs, err := e.c.Reminders(ek.WithListID(listID), ek.WithCompleted(false))
+	l, err := e.list(listID)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]reminders.Item, 0, len(rs))
+	rs, err := e.c.OpenIn(l.Title)
+	if err != nil {
+		return nil, err
+	}
+	out := []reminders.Item{}
 	for _, r := range rs {
-		out = append(out, reminders.Item{ID: r.ID, Title: r.Title})
+		// Other lists can share the title.
+		if r.ListID == listID {
+			out = append(out, reminders.Item{ID: r.ID, Title: r.Title})
+		}
 	}
 	return out, nil
 }
@@ -74,9 +99,10 @@ func (e *EventKit) Add(listID, title string) (reminders.Item, error) {
 	}
 	if r.ListID != listID {
 		if err := e.c.DeleteReminder(r.ID); err != nil {
-			return reminders.Item{}, fmt.Errorf("added %q to another list named %q and couldn't remove it: %w", title, l.Title, err)
+			log.Printf("reminders: remove %q from the wrong list: %v", title, err)
+			return reminders.Item{}, sayable(fmt.Sprintf("added %q to another list named %q by mistake and couldn't remove it", title, l.Title))
 		}
-		return reminders.Item{}, fmt.Errorf("more than one list is named %q; rename one", l.Title)
+		return reminders.Item{}, sayable(fmt.Sprintf("more than one list is named %q; rename one", l.Title))
 	}
 	return reminders.Item{ID: r.ID, Title: r.Title}, nil
 }
