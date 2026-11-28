@@ -31,7 +31,7 @@ const FRAME_MS = 200;
 const WANDER_MS = 4000;
 /** How long a walk across the room takes; matches `.agent-character`'s transition. */
 const WALK_MS = 3000;
-/** How long Ziggy waits for a follow-up after a spoken reply or a question. */
+/** How long Ziggy waits for a follow-up after asking a question. */
 const FOLLOW_UP_MS = 10000;
 /** How long Ziggy stands at the bedside after getting up, before walking off. */
 const RISE_MS = 50;
@@ -103,9 +103,9 @@ export default function AgentPanel({ agent, weather, settings, onSend }: Props) 
     sendFailure && (!agent || Date.parse(sendFailure.at) >= Date.parse(agent.at)) ? sendFailure : agent;
   const talkFrom = speechStartsAt(speech, settings.voiceDelayMs);
   const talkUntil = speechEndsAt(speech, settings.voiceDelayMs);
-  // The voice device keeps listening after every spoken reply; a typed reply
-  // only waits for an answer when it asks a question.
-  const awaitsReply = speech?.state === "talking" && (speech.spoken || speech.reply.trim().endsWith("?"));
+  // Ziggy waits for an answer only after asking a question, as the voice
+  // device does when it keeps listening.
+  const awaitsReply = speech?.state === "talking" && speech.reply.trim().endsWith("?");
   const awaitUntil = awaitsReply ? talkUntil + FOLLOW_UP_MS : 0;
   const reported = speech?.state ?? "idle";
   const agentState: AgentState = !speaks(reported)

@@ -1787,3 +1787,79 @@ func TestTalkingAfterAToolIsDatedFromWhenItResumes(t *testing.T) {
 		t.Errorf("last state = %s at %v, want talking dated after the tool started at %v", last.State, last.At, toolAt)
 	}
 }
+
+// A dad joke is handed to Ziggy with the turn it's for, just before the
+// person's words and never in the cached opening instructions. The turn keeps
+// it through a tool call, and the next turn gets its own. A joke tacked onto a
+// question would hide it, and the voice device only keeps listening after
+// one, so Ziggy is told to skip the joke then.
+func TestADadJokeIsOfferedWithItsTurn(t *testing.T) {
+	jokes := []string{
+		"I'm reading a book about anti-gravity. It's impossible to put down.",
+		"I only know 25 letters of the alphabet. I don't know y.",
+	}
+	var asked int
+	fake := newFakeOpenAI(t,
+		calls("resp_1", fnCall{"call_1", "lookup", `{"x":1}`}),
+		text("resp_2", "ok"),
+		text("resp_3", "ok"),
+	)
+	a, clk := newAgent(t, fake, func(o *agent.Options) {
+		o.Joke = func() string {
+			asked++
+			return jokes[asked-1]
+		}
+	}, &recordingTool{name: "lookup", result: "x"})
+	clk.Advance(16 * time.Hour) // 14:30, outside quiet hours
+
+	converse(t, a, "conv-1", "what's the weather")
+	converse(t, a, "conv-1", "and tomorrow")
+
+	if asked != 2 {
+		t.Errorf("asked for %d jokes over two turns, want one each", asked)
+	}
+	for i := range 2 {
+		if items := inputItems(request(t, fake, i)); contentText(items[2]["content"]) != "what's the weather" {
+			t.Fatalf("request %d: items %s, want the person's words after the turn's first message", i, asJSON(items))
+		}
+	}
+	if third := inputItems(request(t, fake, 2)); contentText(third[len(third)-1]["content"]) != "and tomorrow" {
+		t.Fatalf("second turn ends %s, want the person's words", asJSON(third[len(third)-1]))
+	}
+	for i := range 2 {
+		items := inputItems(request(t, fake, i))
+		if before := contentText(items[1]["content"]); items[1]["role"] != "developer" || !strings.Contains(before, jokes[0]) || !strings.Contains(before, "skip the joke") {
+			t.Errorf("request %d: turn begins %s, want the first joke offered unless Ziggy asks something", i, asJSON(items[1]))
+		}
+		if strings.Contains(contentText(items[0]["content"]), jokes[0]) {
+			t.Errorf("request %d: the opening instructions carry the joke", i)
+		}
+	}
+	third := inputItems(request(t, fake, 2))
+	before := contentText(third[len(third)-2]["content"])
+	if !strings.Contains(before, jokes[1]) || strings.Contains(before, jokes[0]) {
+		t.Errorf("second turn begins %q, want only the second joke offered", before)
+	}
+}
+
+// Sleepy Ziggy keeps it extra short at night, so no jokes then, and none is
+// used up.
+func TestNoDadJokeIsOfferedInQuietHours(t *testing.T) {
+	var asked int
+	fake := newFakeOpenAI(t, text("resp_1", "ok"))
+	a, _ := newAgent(t, fake, func(o *agent.Options) {
+		o.Joke = func() string {
+			asked++
+			return "I'm reading a book about anti-gravity. It's impossible to put down."
+		}
+	}) // 22:30, in quiet hours
+
+	converse(t, a, "conv-1", "is the door locked")
+
+	if req := asJSON(request(t, fake, 0)); strings.Contains(req, "anti-gravity") {
+		t.Errorf("request offers the joke at 22:30: %s", req)
+	}
+	if asked != 0 {
+		t.Errorf("asked for %d jokes at 22:30, want none used up", asked)
+	}
+}

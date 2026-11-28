@@ -101,7 +101,6 @@ describe("AgentPanel", () => {
 
     advance(200);
     expect(screen.queryByText("Hello there!")).toBeNull();
-    expect(screen.getByRole("img", { name: "Assistant is waiting for an answer" })).toBeTruthy();
   });
 
   test("a spoken apology also waits for the voice delay", () => {
@@ -262,24 +261,10 @@ describe("AgentPanel", () => {
     expect(screen.getByRole("img", { name: "Assistant is going to bed" })).toBeTruthy();
   });
 
-  test("after any reply said aloud the assistant listens for a follow-up, as the voice device does", () => {
+  test.each([false, true])("a reply that isn't a question doesn't wait for a follow-up (spoken: %s)", (spoken) => {
     vi.setSystemTime(new Date(2026, 6, 15, 23, 30));
     const reply = "The kitchen lights are off.";
-    render(
-      <AgentPanel agent={snapshot({ state: "talking", reply, spoken: true })} weather={null} settings={settings()} />,
-    );
-
-    advance(2100);
-    expect(screen.getByRole("img", { name: "Assistant is waiting for an answer" })).toBeTruthy();
-
-    advance(10000);
-    expect(screen.getByRole("img", { name: "Assistant is going to bed" })).toBeTruthy();
-  });
-
-  test("a typed reply that isn't a question doesn't wait for a follow-up", () => {
-    vi.setSystemTime(new Date(2026, 6, 15, 23, 30));
-    const reply = "The kitchen lights are off.";
-    render(<AgentPanel agent={snapshot({ state: "talking", reply })} weather={null} settings={settings()} />);
+    render(<AgentPanel agent={snapshot({ state: "talking", reply, spoken })} weather={null} settings={settings()} />);
 
     advance(2100);
     expect(screen.getByRole("img", { name: "Assistant is going to bed" })).toBeTruthy();

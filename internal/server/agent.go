@@ -15,6 +15,7 @@ import (
 	"github.com/jpatters/home-calendar/internal/agent"
 	"github.com/jpatters/home-calendar/internal/agent/tools"
 	"github.com/jpatters/home-calendar/internal/chatgpt"
+	"github.com/jpatters/home-calendar/internal/dadjoke"
 	"github.com/jpatters/home-calendar/internal/gcal"
 	"github.com/jpatters/home-calendar/internal/types"
 )
@@ -29,13 +30,17 @@ const agentDisabledReply = "I'm switched off right now. You can turn me on in th
 // newAgent builds Ziggy and the Sign in with ChatGPT client. Credentials
 // come from the secrets store (where env vars override stored values) and are
 // re-read by refreshAgent whenever they change, so admin edits take effect
-// without a restart.
-func (s *Server) newAgent(issuer string) {
+// without a restart. Dad jokes come from jokesURL, when set.
+func (s *Server) newAgent(issuer, jokesURL string) {
 	s.chatgpt = chatgpt.New(chatgpt.Options{
 		Issuer:   issuer,
 		Secrets:  s.secrets,
 		OnChange: s.refreshAgent,
 	})
+	var joke func() string
+	if jokesURL != "" {
+		joke = dadjoke.New(jokesURL, nil).Maybe
+	}
 	s.agent = agent.New(agent.Options{
 		Token:    s.agentToken,
 		Config:   s.cfg.Get,
@@ -43,6 +48,7 @@ func (s *Server) newAgent(issuer string) {
 		OnState: func(snap *types.AgentSnapshot) {
 			s.hub.Broadcast(Frame{Type: "agent", Agent: snap})
 		},
+		Joke: joke,
 	})
 	s.refreshAgent()
 }
@@ -155,11 +161,12 @@ func (s *Server) handleAgentConverse(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		log.Printf("agent: %v", err)
 	}
-	// A voice device keeps listening after every answer, so a follow-up needs
-	// no wake word. Apologies don't: trying again by voice won't help.
-	// Webhook Conversation passes this on from version 1.13.0 of the jpatters
-	// fork; it otherwise only continues after a question.
-	listen := body.DeviceID != "" && err == nil && strings.TrimSpace(reply) != ""
+	// A voice device keeps listening after a spoken question, so the answer
+	// needs no wake word. Nothing else does: with nobody speaking, Home
+	// Assistant listens for a fixed 15 seconds. Apologies never do, since
+	// trying again by voice won't help. Webhook Conversation passes this on
+	// from version 1.13.0 of the jpatters fork.
+	listen := body.DeviceID != "" && err == nil && strings.HasSuffix(strings.TrimSpace(reply), "?")
 	if out == nil {
 		writeSpoken(w, false, reply, listen)
 		return

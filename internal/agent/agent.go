@@ -94,7 +94,10 @@ type Options struct {
 	// Memories, when set, is what Ziggy remembers; it is read every turn.
 	Memories MemoryList
 	// OnState receives the agent's state as each turn progresses.
-	OnState  func(*types.AgentSnapshot)
+	OnState func(*types.AgentSnapshot)
+	// Joke, when set, returns a dad joke to tell this turn, or "" for none.
+	// It isn't asked during quiet hours.
+	Joke     func() string
 	Now      func() time.Time
 	Location *time.Location
 	Timeout  time.Duration
@@ -459,8 +462,8 @@ func cacheable(text string) responses.ResponseInputItemUnionParam {
 	}}
 }
 
-// situation is what changes from turn to turn: the time and what Ziggy is
-// wearing.
+// situation is what changes from turn to turn: the time, what Ziggy is
+// wearing and, now and then outside quiet hours, a dad joke to tell.
 func (a *Agent) situation(cfg types.Config) string {
 	now := a.opts.Now().In(a.opts.Location)
 	var b strings.Builder
@@ -469,6 +472,10 @@ func (a *Agent) situation(cfg types.Config) string {
 	fmt.Fprintf(&b, " You're wearing %s.", DescribeOutfit(OutfitAt(now, cfg.Agent.QuietStart, cfg.Agent.QuietEnd)))
 	if inQuietHours(now, cfg.Agent.QuietStart, cfg.Agent.QuietEnd) {
 		b.WriteString(" It's the middle of the night: you were asleep and got out of bed to answer, so you're a bit sleepy and keep it extra short.")
+	} else if a.opts.Joke != nil {
+		if joke := a.opts.Joke(); joke != "" {
+			fmt.Fprintf(&b, " If your reply answers them without asking anything back, finish it with this dad joke, keeping the punchline word for word: %s If you need to ask them something, skip the joke.", joke)
+		}
 	}
 	return b.String()
 }
