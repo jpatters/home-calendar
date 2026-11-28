@@ -148,10 +148,12 @@ func (s *Server) handleAgentConverse(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		log.Printf("agent: %v", err)
 	}
-	// A voice device keeps listening after every reply, so a follow-up needs
-	// no wake word. Webhook Conversation passes this on from version 1.13.0
-	// of the jpatters fork; it otherwise only continues after a question.
-	writeSpoken(w, body.Stream, reply, body.DeviceID != "")
+	// A voice device keeps listening after every answer, so a follow-up needs
+	// no wake word. Apologies don't: trying again by voice won't help.
+	// Webhook Conversation passes this on from version 1.13.0 of the jpatters
+	// fork; it otherwise only continues after a question.
+	listen := body.DeviceID != "" && err == nil && strings.TrimSpace(reply) != ""
+	writeSpoken(w, body.Stream, reply, listen)
 }
 
 // writeSpoken answers Home Assistant's Webhook Conversation integration: a

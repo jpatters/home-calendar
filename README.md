@@ -362,7 +362,9 @@ whole reply, then `{"type": "end"}`. When the request comes from a voice
 device (it carries a `device_id`), the reply also carries
 `"continue_conversation": true` (on the end line when streaming), so the
 device keeps listening for a follow-up without the wake word; this needs the
-patched Webhook Conversation below. It answers `200`
+patched Webhook Conversation below. Apologies don't keep it listening. It
+stops on its own when nobody speaks, but a nearby TV or conversation can be
+heard as a follow-up. It answers `200`
 even when the assistant is disabled, isn't connected, or fails — the `output`
 then explains the problem — because Home Assistant speaks nothing on an error
 status. Only a missing or blank `query` gets `400`. Follow-ups within five

@@ -264,8 +264,7 @@ describe("AgentPanel", () => {
     render(<AgentPanel agent={snapshot({ state: "talking", reply })} weather={null} settings={settings()} />);
 
     advance(2100);
-    expect(screen.queryByText(reply)).toBeNull();
-    expect(screen.queryByRole("img", { name: "Assistant is waiting for an answer" })).toBeNull();
+    expect(screen.getByRole("img", { name: "Assistant is going to bed" })).toBeTruthy();
   });
 
   test("an answer while waiting is handled as a new turn", () => {
