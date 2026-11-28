@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -106,7 +107,8 @@ func newFakeResponses(t *testing.T, reply string) *fakeResponses {
 		}
 		final := fmt.Sprintf(`{"id":"resp_1","object":"response","created_at":1764200000,"status":"completed","model":"gpt-test","output":[{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":%q,"annotations":[]}]}]}`, reply)
 		fmt.Fprintf(w, "event: response.created\ndata: %s\n\n", `{"type":"response.created","sequence_number":0,"response":{"id":"resp_1","object":"response","created_at":1764200000,"status":"in_progress","model":"gpt-test","output":[]}}`)
-		fmt.Fprintf(w, "event: response.completed\ndata: {\"type\":\"response.completed\",\"sequence_number\":1,\"response\":%s}\n\n", final)
+		fmt.Fprintf(w, "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"sequence_number\":1,\"item_id\":\"msg_1\",\"output_index\":0,\"content_index\":0,\"delta\":%q,\"logprobs\":[]}\n\n", reply)
+		fmt.Fprintf(w, "event: response.completed\ndata: {\"type\":\"response.completed\",\"sequence_number\":2,\"response\":%s}\n\n", final)
 	}))
 	t.Cleanup(f.Close)
 	return f
@@ -662,5 +664,119 @@ func TestTheAgentOffRefusalDoesntKeepTheMicOpen(t *testing.T) {
 	lines := postConverseLines(t, off, `{"conversation_id":"c","query":"hello","device_id":"echo","stream":true}`)
 	if end := lines[len(lines)-1]; end["continue_conversation"] != nil {
 		t.Errorf("refusal end = %v, want no continue_conversation", end)
+	}
+}
+
+// writingResponses emulates a model that writes first, then waits for release
+// before either writing rest and completing or, when rest is empty, failing.
+func writingResponses(t *testing.T, first, rest string) (*httptest.Server, chan struct{}) {
+	t.Helper()
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		event := func(kind, data string) {
+			fmt.Fprintf(w, "event: %s\ndata: %s\n\n", kind, data)
+			w.(http.Flusher).Flush()
+		}
+		delta := func(n int, text string) {
+			event("response.output_text.delta", fmt.Sprintf(`{"type":"response.output_text.delta","sequence_number":%d,"item_id":"msg_1","output_index":0,"content_index":0,"delta":%q,"logprobs":[]}`, n, text))
+		}
+		event("response.created", `{"type":"response.created","sequence_number":0,"response":{"id":"resp_1","object":"response","created_at":1764200000,"status":"in_progress","model":"gpt-test","output":[]}}`)
+		delta(1, first)
+		select {
+		case <-release:
+		case <-r.Context().Done():
+			return
+		}
+		if rest == "" {
+			event("response.failed", `{"type":"response.failed","sequence_number":2,"response":{"id":"resp_1","object":"response","created_at":1764200000,"status":"failed","model":"gpt-test","output":[],"error":{"code":"server_error","message":"secret upstream detail"}}}`)
+			return
+		}
+		delta(2, rest)
+		final := fmt.Sprintf(`{"id":"resp_1","object":"response","created_at":1764200000,"status":"completed","model":"gpt-test","output":[{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":%q,"annotations":[]}]}]}`, first+rest)
+		event("response.completed", fmt.Sprintf(`{"type":"response.completed","sequence_number":3,"response":%s}`, final))
+	}))
+	t.Cleanup(srv.Close)
+	return srv, release
+}
+
+// postConverseWhileWriting posts a streaming converse request and returns
+// every NDJSON line decoded. The model is released by the first line, so it
+// fails the test if nothing is streamed while the model is still writing.
+func postConverseWhileWriting(t *testing.T, app *httptest.Server, release chan struct{}, body string) []map[string]any {
+	t.Helper()
+	var once sync.Once
+	var late atomic.Bool
+	free := func() { once.Do(func() { close(release) }) }
+	timer := time.AfterFunc(2*time.Second, func() { late.Store(true); free() })
+	defer timer.Stop()
+	resp, err := http.Post(app.URL+"/api/agent/converse", "application/json", bytes.NewBufferString(body))
+	if err != nil {
+		free()
+		t.Fatalf("POST: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != "application/x-ndjson" {
+		t.Errorf("status %d, Content-Type %q; want 200 newline-delimited JSON", resp.StatusCode, resp.Header.Get("Content-Type"))
+	}
+	sc := bufio.NewScanner(resp.Body)
+	var out []map[string]any
+	for sc.Scan() {
+		free()
+		var m map[string]any
+		if err := json.Unmarshal(sc.Bytes(), &m); err != nil {
+			t.Fatalf("line %q is not JSON: %v", sc.Text(), err)
+		}
+		out = append(out, m)
+	}
+	if late.Load() {
+		t.Error("nothing was streamed while the model was still writing")
+	}
+	return out
+}
+
+// items joins the content of a stream's item lines.
+func items(lines []map[string]any) string {
+	var b strings.Builder
+	for _, l := range lines {
+		if l["type"] == "item" {
+			b.WriteString(fmt.Sprint(l["content"]))
+		}
+	}
+	return b.String()
+}
+
+func TestAgentConverseStreamsTheReplyAsTheModelWritesIt(t *testing.T) {
+	openai, release := writingResponses(t, "It's sunny ", "and minus three.")
+	app := agentApp(t, true, "sk-test", openai.URL)
+
+	lines := postConverseWhileWriting(t, app, release, `{"conversation_id":"c","query":"What's the weather?","device_id":"echo","stream":true}`)
+
+	if got := items(lines); got != "It's sunny and minus three." {
+		t.Errorf("streamed items = %q, want the whole reply", got)
+	}
+	if end := lines[len(lines)-1]; end["type"] != "end" || end["continue_conversation"] != true {
+		t.Errorf("stream end = %v, want an end that keeps listening", end)
+	}
+}
+
+// Once text has been streamed Home Assistant may already be speaking it, so a
+// failure partway is apologised for after it.
+func TestAgentConverseApologisesAfterTextAlreadyStreamedWhenTheModelFails(t *testing.T) {
+	openai, release := writingResponses(t, "Let me check", "")
+	app := agentApp(t, true, "sk-test", openai.URL)
+
+	lines := postConverseWhileWriting(t, app, release, `{"conversation_id":"c","query":"What's the weather?","device_id":"echo","stream":true}`)
+
+	if len(lines) < 3 {
+		t.Fatalf("lines = %v, want the text so far, an apology and an end", lines)
+	}
+	got := items(lines)
+	apology := fmt.Sprint(lines[len(lines)-2]["content"])
+	if !strings.HasPrefix(got, "Let me check ") || !strings.Contains(apology, "Sorry") || strings.Contains(got, "secret upstream detail") {
+		t.Errorf("streamed items = %q, want the text so far then a spoken apology as its own item", got)
+	}
+	if end := lines[len(lines)-1]; end["type"] != "end" || end["continue_conversation"] != nil {
+		t.Errorf("stream end = %v, want an end that stops listening", end)
 	}
 }

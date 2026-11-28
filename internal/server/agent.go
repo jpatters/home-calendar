@@ -144,7 +144,13 @@ func (s *Server) handleAgentConverse(w http.ResponseWriter, r *http.Request) {
 	if body.DeviceID != "" {
 		converse = s.agent.ConverseSpoken
 	}
-	reply, err := converse(r.Context(), body.ConversationID, strings.TrimSpace(body.Query))
+	var out *spokenStream
+	var onText func(string)
+	if body.Stream {
+		out = newSpokenStream(w)
+		onText = out.item
+	}
+	reply, err := converse(r.Context(), body.ConversationID, strings.TrimSpace(body.Query), onText)
 	if err != nil {
 		log.Printf("agent: %v", err)
 	}
@@ -153,13 +159,56 @@ func (s *Server) handleAgentConverse(w http.ResponseWriter, r *http.Request) {
 	// Webhook Conversation passes this on from version 1.13.0 of the jpatters
 	// fork; it otherwise only continues after a question.
 	listen := body.DeviceID != "" && err == nil && strings.TrimSpace(reply) != ""
-	writeSpoken(w, body.Stream, reply, listen)
+	if out == nil {
+		writeSpoken(w, false, reply, listen)
+		return
+	}
+	switch {
+	case !out.started:
+		out.item(reply)
+	case err != nil:
+		// Home Assistant may already be saying the text streamed so far.
+		out.item(" " + reply)
+	}
+	out.end(listen)
 }
 
-// writeSpoken answers Home Assistant's Webhook Conversation integration: a
-// single {"output"} object, or, when it asked to stream, newline-delimited
-// JSON with the whole reply as one item followed by an end marker. listen
-// asks the voice device to keep listening for a follow-up.
+// spokenStream answers Home Assistant's Webhook Conversation integration
+// with newline-delimited JSON: text items, each sent as soon as it's
+// written, then an end marker.
+type spokenStream struct {
+	w       http.ResponseWriter
+	enc     *json.Encoder
+	started bool
+}
+
+func newSpokenStream(w http.ResponseWriter) *spokenStream {
+	w.Header().Set("Content-Type", "application/x-ndjson")
+	return &spokenStream{w: w, enc: json.NewEncoder(w)}
+}
+
+func (s *spokenStream) item(text string) {
+	s.started = true
+	_ = s.enc.Encode(map[string]string{"type": "item", "content": text})
+	if f, ok := s.w.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+// end finishes the stream; listen asks the voice device to keep listening
+// for a follow-up.
+func (s *spokenStream) end(listen bool) {
+	end := map[string]any{"type": "end"}
+	if listen {
+		end["continue_conversation"] = true
+	}
+	_ = s.enc.Encode(end)
+}
+
+// writeSpoken answers Home Assistant's Webhook Conversation integration with
+// the whole reply: a single {"output"} object, or, when it asked to stream,
+// the reply as one item followed by an end marker. listen asks the voice
+// device to keep listening for a follow-up.
 func writeSpoken(w http.ResponseWriter, stream bool, reply string, listen bool) {
 	if !stream {
 		out := map[string]any{"output": reply}
@@ -169,12 +218,7 @@ func writeSpoken(w http.ResponseWriter, stream bool, reply string, listen bool) 
 		writeJSON(w, http.StatusOK, out)
 		return
 	}
-	w.Header().Set("Content-Type", "application/x-ndjson")
-	enc := json.NewEncoder(w)
-	_ = enc.Encode(map[string]string{"type": "item", "content": reply})
-	end := map[string]any{"type": "end"}
-	if listen {
-		end["continue_conversation"] = true
-	}
-	_ = enc.Encode(end)
+	out := newSpokenStream(w)
+	out.item(reply)
+	out.end(listen)
 }

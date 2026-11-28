@@ -26,6 +26,8 @@ const (
 	// defaultTimeout keeps a turn inside Home Assistant's 30 second webhook
 	// timeout.
 	defaultTimeout = 25 * time.Second
+	// talkEvery limits how often a reply being written is republished.
+	talkEvery = 200 * time.Millisecond
 )
 
 const (
@@ -181,18 +183,21 @@ func (a *Agent) capabilities() Capabilities {
 
 // Converse answers text as part of conversationID. The returned reply is
 // always something that can be spoken; err is non-nil when the turn failed and
-// the reply is an apology rather than an answer.
-func (a *Agent) Converse(ctx context.Context, conversationID, text string) (string, error) {
-	return a.converse(ctx, conversationID, text, false)
+// the reply is an apology rather than an answer. onText, when set, is passed
+// the answer piece by piece as the model writes it, including anything said
+// before calling a tool; the pieces join up to the reply unless the turn
+// fails.
+func (a *Agent) Converse(ctx context.Context, conversationID, text string, onText func(string)) (string, error) {
+	return a.converse(ctx, conversationID, text, false, onText)
 }
 
 // ConverseSpoken is Converse for a question asked aloud to a voice device,
 // which will speak the reply; its states are marked Spoken.
-func (a *Agent) ConverseSpoken(ctx context.Context, conversationID, text string) (string, error) {
-	return a.converse(ctx, conversationID, text, true)
+func (a *Agent) ConverseSpoken(ctx context.Context, conversationID, text string, onText func(string)) (string, error) {
+	return a.converse(ctx, conversationID, text, true, onText)
 }
 
-func (a *Agent) converse(ctx context.Context, conversationID, text string, spoken bool) (string, error) {
+func (a *Agent) converse(ctx context.Context, conversationID, text string, spoken bool, onText func(string)) (string, error) {
 	caps := a.capabilities()
 	if !caps.Ready {
 		a.setState(types.AgentError, text, notReadyReply, spoken)
@@ -202,7 +207,8 @@ func (a *Agent) converse(ctx context.Context, conversationID, text string, spoke
 
 	ctx, cancel := context.WithTimeout(ctx, a.opts.Timeout)
 	defer cancel()
-	reply, err := a.run(ctx, caps, conversationID, text)
+	sp := &speech{a: a, heard: text, spoken: spoken, onText: onText}
+	reply, err := a.run(ctx, caps, conversationID, text, sp)
 	if err != nil {
 		a.memory.forget(conversationID)
 		apology := errorReply
@@ -221,8 +227,65 @@ func (a *Agent) converse(ctx context.Context, conversationID, text string, spoke
 		a.setState(types.AgentError, text, apology, spoken)
 		return apology, err
 	}
-	a.setState(types.AgentTalking, text, reply, spoken)
+	sp.finish(reply)
 	return reply, nil
+}
+
+// speech is a turn's answer as the model writes it. Each message is passed
+// on as it arrives and published as talking, dated from the first text so
+// the display's talk time covers the whole reply.
+type speech struct {
+	a      *Agent
+	heard  string
+	spoken bool
+	onText func(string)
+
+	said      strings.Builder
+	item      string
+	talkAt    time.Time
+	published time.Time
+	shown     string
+}
+
+func (sp *speech) write(itemID, delta string) {
+	if delta == "" {
+		return
+	}
+	if itemID != sp.item && sp.said.Len() > 0 {
+		delta = " " + delta
+	}
+	sp.item = itemID
+	sp.said.WriteString(delta)
+	if sp.onText != nil {
+		sp.onText(delta)
+	}
+	now := sp.a.opts.Now()
+	if sp.talkAt.IsZero() {
+		sp.talkAt = now
+	} else if now.Sub(sp.published) < talkEvery {
+		return
+	}
+	sp.published = now
+	sp.shown = sp.said.String()
+	sp.a.talk(sp.heard, sp.shown, sp.spoken, sp.talkAt)
+}
+
+// toolRan records that running a tool showed Ziggy thinking, so talking
+// starts over: what comes next is published at once and dated from then.
+func (sp *speech) toolRan() {
+	sp.talkAt, sp.published, sp.shown = time.Time{}, time.Time{}, ""
+}
+
+func (sp *speech) reply() string { return strings.TrimSpace(sp.said.String()) }
+
+// finish publishes the whole reply, unless it already has been.
+func (sp *speech) finish(reply string) {
+	switch {
+	case sp.talkAt.IsZero():
+		sp.a.setState(types.AgentTalking, sp.heard, reply, sp.spoken)
+	case reply != sp.shown:
+		sp.a.talk(sp.heard, reply, sp.spoken, sp.talkAt)
+	}
 }
 
 // Snapshot returns the agent's latest state.
@@ -238,7 +301,7 @@ const listsGuidance = "\nThe household's shared Apple Reminders lists, like the 
 
 // run plays one turn. Nothing is stored server-side, so every request
 // carries the conversation's history plus this turn's items so far.
-func (a *Agent) run(ctx context.Context, caps Capabilities, conversationID, text string) (string, error) {
+func (a *Agent) run(ctx context.Context, caps Capabilities, conversationID, text string, sp *speech) (string, error) {
 	cfg := a.opts.Config()
 	params := responses.ResponseNewParams{
 		Model:        cfg.Agent.Model,
@@ -249,25 +312,34 @@ func (a *Agent) run(ctx context.Context, caps Capabilities, conversationID, text
 	}
 	history := a.memory.history(conversationID, a.opts.Now())
 	turn := []responses.ResponseInputItemUnionParam{message(responses.EasyInputMessageRoleUser, text)}
+	timing := newTurnTiming()
+	defer timing.log()
 	for range maxRounds {
 		params.Input = responses.ResponseNewParamsInputUnion{OfInputItemList: append(append(responses.ResponseInputParam{}, history...), turn...)}
-		resp, err := a.respond(ctx, params)
+		model := timing.model()
+		resp, err := a.respond(ctx, params, func(itemID, delta string) {
+			model.wrote()
+			sp.write(itemID, delta)
+		})
+		model.done()
 		if err != nil {
 			return "", err
 		}
-		items, called := a.runToolCalls(ctx, caps.Tools, resp)
+		items, called := a.runToolCalls(ctx, caps.Tools, resp, timing)
 		turn = append(turn, items...)
 		if !called {
 			a.memory.remember(conversationID, turn, a.opts.Now())
-			return strings.TrimSpace(resp.OutputText()), nil
+			return sp.reply(), nil
 		}
+		sp.toolRan()
 	}
 	return "", fmt.Errorf("%w (%d rounds)", errTooManyRounds, maxRounds)
 }
 
 // respond streams one Responses request with the current credential and
-// returns the completed response. Only response.completed is a success.
-func (a *Agent) respond(ctx context.Context, params responses.ResponseNewParams) (*responses.Response, error) {
+// returns the completed response, passing each piece of text to onText as it
+// arrives. Only response.completed is a success.
+func (a *Agent) respond(ctx context.Context, params responses.ResponseNewParams, onText func(itemID, delta string)) (*responses.Response, error) {
 	token, err := a.opts.Token(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("agent: credential: %w", err)
@@ -280,6 +352,9 @@ func (a *Agent) respond(ctx context.Context, params responses.ResponseNewParams)
 	for stream.Next() {
 		ev := stream.Current()
 		switch ev.Type {
+		case "response.output_text.delta":
+			d := ev.AsResponseOutputTextDelta()
+			onText(d.ItemID, d.Delta)
 		case "response.completed":
 			resp := ev.AsResponseCompleted().Response
 			return &resp, nil
@@ -310,7 +385,7 @@ func (a *Agent) respond(ctx context.Context, params responses.ResponseNewParams)
 // items to keep in the turn (function calls with their outputs, and the
 // spoken message) and whether any tool was called. Reasoning items and item
 // ids are dropped: nothing is stored server-side to refer to.
-func (a *Agent) runToolCalls(ctx context.Context, tools *Registry, resp *responses.Response) ([]responses.ResponseInputItemUnionParam, bool) {
+func (a *Agent) runToolCalls(ctx context.Context, tools *Registry, resp *responses.Response, timing *turnTiming) ([]responses.ResponseInputItemUnionParam, bool) {
 	var items []responses.ResponseInputItemUnionParam
 	called := false
 	for _, item := range resp.Output {
@@ -327,12 +402,15 @@ func (a *Agent) runToolCalls(ctx context.Context, tools *Registry, resp *respons
 			if call.Namespace != "" {
 				fc.Namespace = openai.String(call.Namespace)
 			}
+			started := time.Now()
+			output := tools.call(ctx, call.Name, call.Arguments)
+			timing.tool(call.Name, time.Since(started))
 			items = append(items,
 				responses.ResponseInputItemUnionParam{OfFunctionCall: fc},
 				responses.ResponseInputItemUnionParam{OfFunctionCallOutput: &responses.ResponseInputItemFunctionCallOutputParam{
 					CallID: openai.String(call.CallID),
 					Output: responses.ResponseInputItemFunctionCallOutputOutputUnionParam{
-						OfString: openai.String(tools.call(ctx, call.Name, call.Arguments)),
+						OfString: openai.String(output),
 					},
 				}},
 			)
@@ -422,6 +500,17 @@ func (a *Agent) setState(state types.AgentState, heard, reply string, spoken boo
 	})
 }
 
+// talk publishes reply as being said, dated at when talking began.
+func (a *Agent) talk(heard, reply string, spoken bool, at time.Time) {
+	a.emitAt(at, func(s *types.AgentSnapshot) {
+		s.State = types.AgentTalking
+		s.Heard = heard
+		s.Reply = reply
+		s.Tool = ""
+		s.Spoken = spoken
+	})
+}
+
 // setTool reports that the current turn is running the named tool.
 func (a *Agent) setTool(name string) {
 	a.emit(func(s *types.AgentSnapshot) {
@@ -431,11 +520,15 @@ func (a *Agent) setTool(name string) {
 }
 
 func (a *Agent) emit(change func(*types.AgentSnapshot)) {
+	a.emitAt(a.opts.Now(), change)
+}
+
+func (a *Agent) emitAt(at time.Time, change func(*types.AgentSnapshot)) {
 	a.emitMu.Lock()
 	defer a.emitMu.Unlock()
 	a.mu.Lock()
 	change(&a.snap)
-	a.snap.At = a.opts.Now()
+	a.snap.At = at
 	s := a.snap
 	a.mu.Unlock()
 	if a.opts.OnState != nil {
