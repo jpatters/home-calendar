@@ -357,8 +357,10 @@ otherwise), and the fresh reading is broadcast as a `pool` frame.
 `POST /api/agent/converse` takes `{"conversation_id": "...", "query": "..."}`
 and answers `200 {"output": "..."}` with the text to speak. With
 `"stream": true` (Webhook Conversation's response streaming) it answers
-newline-delimited JSON instead: `{"type": "item", "content": "..."}` with the
-whole reply, then `{"type": "end"}`. When the request comes from a voice
+newline-delimited JSON instead: a `{"type": "item", "content": "..."}` line
+for each piece of the reply as Ziggy writes it, then `{"type": "end"}`, so
+Home Assistant can start speaking a long reply before it is finished. If the
+turn fails after some text was sent, the apology follows as one more item. When the request comes from a voice
 device (it carries a `device_id`), the reply also carries
 `"continue_conversation": true` (on the end line when streaming), so the
 device keeps listening for a follow-up without the wake word; this needs the
@@ -489,7 +491,9 @@ key" or "Not connected").
 5. **Turn Ziggy on** in the admin **Assistant** tab, pick the model,
    reasoning effort and quiet hours, and press **Save**. **Voice delay** holds
    Ziggy's talking animation back on questions asked aloud, so it starts with
-   the speaker's audio (about 1–2 seconds with ElevenLabs; tune it by eye). (Connection changes
+   the speaker's audio (about 1–2 seconds with ElevenLabs; tune it by eye). With response
+   streaming on, the speaker starts long replies before Ziggy has finished
+   writing them, so the delay may need retuning. (Connection changes
    apply immediately and don't need Save.)
 6. **Home Assistant (voice).**
    - Install the **Webhook Conversation** integration via HACS (needs Home
@@ -503,8 +507,8 @@ key" or "Not connected").
      Conversation**, then on its page **Add Entry → Conversation Agent** with
      **Webhook URL** `http://<host>:8080/api/agent/converse` (the host port
      you mapped in `docker-compose.yml`), **Output Field** `output`,
-     **Timeout** 30, **Enable Response Streaming** either way (Ziggy sends
-     the whole reply at once), and **System Prompt**
+     **Timeout** 30, **Enable Response Streaming** on (Ziggy streams
+     the reply as it is written, so long replies start speaking sooner), and **System Prompt**
      empty (Ziggy has its own).
    - Under **Settings → Voice assistants**, choose that agent as the
      conversation agent of an Assist pipeline.

@@ -154,6 +154,24 @@ describe("AgentPanel", () => {
     expect(position()).toBe(windowLeft);
   });
 
+  test("a reply that grows as it is written shows the new text and talks for the whole of it", () => {
+    const at = new Date().toISOString();
+    const whole = `It's sunny ${"and warm ".repeat(10)}today.`;
+    const { rerender } = render(
+      <AgentPanel agent={snapshot({ state: "talking", reply: "It's sunny ", at })} weather={null} settings={settings()} />,
+    );
+    advance(1500);
+
+    rerender(<AgentPanel agent={snapshot({ state: "talking", reply: whole, at })} weather={null} settings={settings()} />);
+    expect(screen.getByText(whole)).toBeTruthy();
+
+    advance(whole.length * 60 - 1600);
+    expect(screen.getByText(whole)).toBeTruthy();
+
+    advance(200);
+    expect(screen.queryByText(whole)).toBeNull();
+  });
+
   test("a new talking snapshot with the same reply restarts the talking time", () => {
     const { rerender } = render(
       <AgentPanel agent={snapshot({ state: "talking", reply: "Again." })} weather={null} settings={settings()} />,

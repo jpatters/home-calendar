@@ -45,6 +45,10 @@ type scripted struct {
 	response string
 	// events, when set, are streamed verbatim (each a JSON event) instead.
 	events []string
+	// holdAfter, when set, pauses the stream after that many events
+	// (response.created included) until release is closed.
+	holdAfter int
+	release   chan struct{}
 }
 
 func newFakeOpenAI(t *testing.T, script ...scripted) *fakeOpenAI {
@@ -113,6 +117,15 @@ func (f *fakeOpenAI) serve(w http.ResponseWriter, r *http.Request) {
 		if fl, ok := w.(http.Flusher); ok {
 			fl.Flush()
 		}
+		if s.holdAfter > 0 && i+1 == s.holdAfter {
+			select {
+			case <-s.release:
+			case <-r.Context().Done():
+				return
+			case <-time.After(2 * time.Second):
+				f.t.Errorf("the stream was held after %d events and nothing released it", s.holdAfter)
+			}
+		}
 	}
 }
 
@@ -163,6 +176,23 @@ func text(id, reply string) scripted {
 	return scripted{response: fmt.Sprintf(`{"id":%q,"object":"response","created_at":1764200000,"status":"completed","model":"gpt-test","output":[{"type":"reasoning","id":"rs_%s","summary":[],"encrypted_content":"enc_%s"},{"type":"message","id":"msg_%s","role":"assistant","status":"completed","content":[{"type":"output_text","text":%q,"annotations":[]}]}]}`, id, id, id, id, reply)}
 }
 
+// written is a response whose reply arrives as several text deltas.
+func written(id string, pieces ...string) scripted {
+	reply := strings.Join(pieces, "")
+	events := []string{fmt.Sprintf(`{"type":"response.created","sequence_number":0,"response":{"id":%q,"object":"response","created_at":1764200000,"status":"in_progress","model":"gpt-test","output":[]}}`, id)}
+	for _, p := range pieces {
+		events = append(events, fmt.Sprintf(`{"type":"response.output_text.delta","sequence_number":0,"item_id":"msg_%s","output_index":0,"content_index":0,"delta":%q,"logprobs":[]}`, id, p))
+	}
+	final := fmt.Sprintf(`{"id":%q,"object":"response","created_at":1764200000,"status":"completed","model":"gpt-test","output":[{"type":"message","id":"msg_%s","role":"assistant","status":"completed","content":[{"type":"output_text","text":%q,"annotations":[]}]}]}`, id, id, reply)
+	return scripted{events: append(events, fmt.Sprintf(`{"type":"response.completed","sequence_number":0,"response":%s}`, final))}
+}
+
+// sayThenCall is a completed response that says something and then calls a
+// tool in the request's tool namespace.
+func sayThenCall(id, say string, c fnCall) scripted {
+	return scripted{response: fmt.Sprintf(`{"id":%q,"object":"response","created_at":1764200000,"status":"completed","model":"gpt-test","output":[{"type":"message","id":"msg_%s","role":"assistant","status":"completed","content":[{"type":"output_text","text":%q,"annotations":[]}]},{"type":"function_call","id":"fc_%s","call_id":%q,"namespace":"__NS__","name":%q,"arguments":%q,"status":"completed"}]}`, id, id, say, c.callID, c.callID, c.name, c.args)}
+}
+
 type fnCall struct{ callID, name, args string }
 
 // calls is a completed response whose output is function calls in the
@@ -210,6 +240,18 @@ func (r *recordingTool) Call(ctx context.Context, args json.RawMessage) (any, er
 	r.mu.Unlock()
 	return r.result, r.err
 }
+
+// whileCalled is a tool that runs during each time it is called.
+type whileCalled struct {
+	*recordingTool
+	during func()
+}
+
+func (w whileCalled) Call(ctx context.Context, args json.RawMessage) (any, error) {
+	w.during()
+	return w.recordingTool.Call(ctx, args)
+}
+
 func (r *recordingTool) calls() []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -280,7 +322,7 @@ func newAgent(t *testing.T, fake *fakeOpenAI, edit func(*agent.Options), tools .
 
 func converse(t *testing.T, a *agent.Agent, conv, text string) string {
 	t.Helper()
-	reply, err := a.Converse(context.Background(), conv, text)
+	reply, err := a.Converse(context.Background(), conv, text, nil)
 	if err != nil {
 		t.Fatalf("Converse: %v", err)
 	}
@@ -567,7 +609,7 @@ func TestConverseGivesUpAfterSixRounds(t *testing.T) {
 	fake := newFakeOpenAI(t, calls("resp_n", fnCall{"call_1", "loop", `{"x":1}`}))
 	a, _ := newAgent(t, fake, nil, tool)
 
-	reply, err := a.Converse(context.Background(), "conv-1", "spin")
+	reply, err := a.Converse(context.Background(), "conv-1", "spin", nil)
 
 	if n := len(fake.requests()); n != 6 {
 		t.Errorf("model requests = %d, want 6", n)
@@ -606,7 +648,7 @@ func TestConverseStartsFreshAfterAFailedTurn(t *testing.T) {
 			}, &recordingTool{name: "loop", result: "again"})
 
 			converse(t, a, "conv-1", "hello")
-			if _, err := a.Converse(context.Background(), "conv-1", "spin"); err == nil {
+			if _, err := a.Converse(context.Background(), "conv-1", "spin", nil); err == nil {
 				t.Errorf("failed turn err = nil, want the failure reported")
 			}
 			converse(t, a, "conv-1", "hello again")
@@ -791,7 +833,7 @@ func TestConverseAsksToSignInAgainWhenChatGPTSignInIsLost(t *testing.T) {
 		}
 	})
 
-	reply, err := a.Converse(context.Background(), "conv-1", "hi")
+	reply, err := a.Converse(context.Background(), "conv-1", "hi", nil)
 
 	if err == nil {
 		t.Errorf("err = nil, want the lost sign-in reported")
@@ -816,7 +858,7 @@ func TestConverseApologisesWhenCredentialLookupFails(t *testing.T) {
 		o.Token = func(context.Context) (string, error) { return "", errors.New("auth server unreachable") }
 	})
 
-	reply, err := a.Converse(context.Background(), "conv-1", "hi")
+	reply, err := a.Converse(context.Background(), "conv-1", "hi", nil)
 
 	if err == nil || strings.TrimSpace(reply) == "" {
 		t.Errorf("reply %q err %v, want a spoken apology and the error", reply, err)
@@ -833,7 +875,7 @@ func TestConverseSpeaksUsageLimitWhenStreamFailsPartway(t *testing.T) {
 	fake := newFakeOpenAI(t, failed("resp_1", "subscription_sharing_usage_limit_exceeded"), text("resp_2", "Hi."))
 	a, _ := newAgent(t, fake, nil)
 
-	reply, err := a.Converse(context.Background(), "conv-1", "hi")
+	reply, err := a.Converse(context.Background(), "conv-1", "hi", nil)
 
 	if reply != usageLimitReply {
 		t.Errorf("reply = %q, want %q", reply, usageLimitReply)
@@ -852,7 +894,7 @@ func TestConverseSpeaksUsageLimitWhenRejectedBeforeStreaming(t *testing.T) {
 	fake := newFakeOpenAI(t, scripted{status: http.StatusTooManyRequests, body: `{"error":{"code":"subscription_sharing_usage_limit_exceeded","message":"usage limit reached","type":"rate_limit_error","param":null}}`})
 	a, _ := newAgent(t, fake, nil)
 
-	reply, err := a.Converse(context.Background(), "conv-1", "hi")
+	reply, err := a.Converse(context.Background(), "conv-1", "hi", nil)
 
 	if reply != usageLimitReply {
 		t.Errorf("reply = %q, want %q", reply, usageLimitReply)
@@ -866,7 +908,7 @@ func TestConverseTreatsOtherStreamFailuresAsErrors(t *testing.T) {
 	fake := newFakeOpenAI(t, failed("resp_1", "server_error"))
 	a, _ := newAgent(t, fake, nil)
 
-	reply, err := a.Converse(context.Background(), "conv-1", "hi")
+	reply, err := a.Converse(context.Background(), "conv-1", "hi", nil)
 
 	if err == nil || strings.TrimSpace(reply) == "" || reply == usageLimitReply {
 		t.Errorf("reply %q err %v, want a generic spoken apology and the error", reply, err)
@@ -883,7 +925,7 @@ func TestConverseTreatsStreamEndingWithoutCompletionAsFailure(t *testing.T) {
 	}})
 	a, _ := newAgent(t, fake, nil)
 
-	reply, err := a.Converse(context.Background(), "conv-1", "hi")
+	reply, err := a.Converse(context.Background(), "conv-1", "hi", nil)
 
 	if err == nil {
 		t.Errorf("err = nil, want a stream without response.completed treated as a failure")
@@ -1123,7 +1165,7 @@ func TestConverseSpokenMarksEveryStateOfItsTurn(t *testing.T) {
 		}
 	}, weather)
 
-	if _, err := a.ConverseSpoken(context.Background(), "conv-1", "Weather?"); err != nil {
+	if _, err := a.ConverseSpoken(context.Background(), "conv-1", "Weather?", nil); err != nil {
 		t.Fatalf("ConverseSpoken: %v", err)
 	}
 	mu.Lock()
@@ -1218,7 +1260,7 @@ func TestConcurrentTurnsOnOneConversationEachGetAReplyAndPublishInOrder(t *testi
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			replies[i], _ = a.Converse(context.Background(), "conv-1", fmt.Sprintf("question %d", i))
+			replies[i], _ = a.Converse(context.Background(), "conv-1", fmt.Sprintf("question %d", i), nil)
 		}()
 	}
 	wg.Wait()
@@ -1249,7 +1291,7 @@ func TestConverseTimesOutWithSpokenError(t *testing.T) {
 	})
 
 	start := time.Now()
-	reply, err := a.Converse(context.Background(), "conv-1", "slow question")
+	reply, err := a.Converse(context.Background(), "conv-1", "slow question", nil)
 	elapsed := time.Since(start)
 
 	if err == nil {
@@ -1280,7 +1322,7 @@ func TestConverseReportsModelFailureAsErrorState(t *testing.T) {
 		}
 	})
 
-	reply, err := a.Converse(context.Background(), "conv-1", "hi")
+	reply, err := a.Converse(context.Background(), "conv-1", "hi", nil)
 
 	if err == nil {
 		t.Errorf("err = nil, want the API failure")
@@ -1308,7 +1350,7 @@ func TestConverseWithoutCredentialsExplainsWithoutCallingModel(t *testing.T) {
 			fake := newFakeOpenAI(t, text("resp_1", "should not be used"))
 			a, _ := newAgent(t, fake, edit)
 
-			reply, err := a.Converse(context.Background(), "conv-1", "hi")
+			reply, err := a.Converse(context.Background(), "conv-1", "hi", nil)
 
 			if strings.TrimSpace(reply) == "" || err == nil {
 				t.Errorf("reply %q err %v, want a spoken explanation and an error", reply, err)
@@ -1374,7 +1416,7 @@ func TestSetCapabilitiesTakesEffectOnTheNextTurnAndIsPublished(t *testing.T) {
 	}
 
 	a.SetCapabilities(agent.Capabilities{Ready: false, Tools: agent.NewRegistry()})
-	if _, err := a.Converse(context.Background(), "conv-1", "again"); err == nil {
+	if _, err := a.Converse(context.Background(), "conv-1", "again", nil); err == nil {
 		t.Errorf("Converse after losing credentials err = nil, want not ready")
 	}
 	if n := len(fake.requests()); n != 1 {
@@ -1396,7 +1438,7 @@ func TestSetCapabilitiesIsSafeDuringTurns(t *testing.T) {
 		wg.Add(2)
 		go func() {
 			defer wg.Done()
-			replies[i], errs[i] = a.Converse(context.Background(), fmt.Sprintf("conv-%d", i), "hi")
+			replies[i], errs[i] = a.Converse(context.Background(), fmt.Sprintf("conv-%d", i), "hi", nil)
 		}()
 		go func() {
 			defer wg.Done()
@@ -1467,5 +1509,161 @@ func TestInstructionsMentionSharedListsOnlyWhenTheListToolsAreThere(t *testing.T
 		if got := strings.Contains(instructions, "Reminders lists"); got != tc.want {
 			t.Errorf("with tools %v, mentions lists = %v, want %v", tc.tools, got, tc.want)
 		}
+	}
+}
+
+func TestConversePassesTextOnWhileTheModelIsStillWriting(t *testing.T) {
+	release := make(chan struct{})
+	turn := written("resp_1", "It is ", "sunny ", "today.")
+	turn.holdAfter, turn.release = 2, release
+	fake := newFakeOpenAI(t, turn)
+	a, _ := newAgent(t, fake, nil)
+
+	var pieces []string
+	reply, err := a.Converse(context.Background(), "conv-1", "Weather?", func(s string) {
+		if len(pieces) == 0 {
+			close(release)
+		}
+		pieces = append(pieces, s)
+	})
+
+	if err != nil {
+		t.Fatalf("Converse: %v", err)
+	}
+	if reply != "It is sunny today." || strings.Join(pieces, "") != reply {
+		t.Errorf("reply %q, text passed on %q; want both to be the whole answer", reply, pieces)
+	}
+}
+
+// Text the model says before calling a tool is part of the answer, so a voice
+// device can speak it while the tool runs. Home Assistant joins the pieces it
+// is passed, so they carry the space between what's said either side of it.
+func TestConverseSpeaksWhatTheModelSaysBeforeCallingATool(t *testing.T) {
+	var said strings.Builder
+	var saidByThen string
+	weather := &recordingTool{name: "get_weather", result: "rain"}
+	fake := newFakeOpenAI(t,
+		sayThenCall("resp_1", "Let me look outside.", fnCall{"call_1", "get_weather", `{}`}),
+		text("resp_2", "It's raining."),
+	)
+	a, _ := newAgent(t, fake, nil, whileCalled{weather, func() { saidByThen = said.String() }})
+
+	reply, err := a.ConverseSpoken(context.Background(), "conv-1", "Weather?", func(s string) { said.WriteString(s) })
+
+	if err != nil {
+		t.Fatalf("ConverseSpoken: %v", err)
+	}
+	if want := "Let me look outside. It's raining."; reply != want || said.String() != want {
+		t.Errorf("reply %q, text passed on %q; want both %q", reply, said.String(), want)
+	}
+	if saidByThen != "Let me look outside." {
+		t.Errorf("text passed on by the time the tool ran = %q, want what was said before calling it", saidByThen)
+	}
+}
+
+func TestConversePublishesTheReplyAsItIsWrittenFromWhenTalkingStarted(t *testing.T) {
+	release := make(chan struct{})
+	turn := written("resp_1", "It is ", "sunny.")
+	turn.holdAfter, turn.release = 2, release
+	fake := newFakeOpenAI(t, turn)
+	var clk *clock
+	var mu sync.Mutex
+	var thinkingAt time.Time
+	var talking []types.AgentSnapshot
+	a, clk := newAgent(t, fake, func(o *agent.Options) {
+		o.OnState = func(s *types.AgentSnapshot) {
+			if s.State == types.AgentThinking {
+				mu.Lock()
+				thinkingAt = s.At
+				mu.Unlock()
+				clk.Advance(time.Second)
+				return
+			}
+			if s.State != types.AgentTalking {
+				return
+			}
+			mu.Lock()
+			talking = append(talking, *s)
+			first := len(talking) == 1
+			mu.Unlock()
+			if first {
+				// Past the limit on how often a reply being written is republished.
+				clk.Advance(3 * time.Second)
+				close(release)
+			}
+		}
+	})
+
+	converse(t, a, "conv-1", "Weather?")
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(talking) < 2 {
+		t.Fatalf("talking states = %+v, want the reply published as it was written and when done", talking)
+	}
+	first, last := talking[0], talking[len(talking)-1]
+	if first.Reply != "It is " || !first.At.After(thinkingAt) {
+		t.Errorf("first talking state = %q at %v, want the text written so far, dated after thinking began at %v", first.Reply, first.At, thinkingAt)
+	}
+	if last.Reply != "It is sunny." || !last.At.Equal(first.At) {
+		t.Errorf("last talking state = %q at %v, want the whole reply still dated %v", last.Reply, last.At, first.At)
+	}
+}
+
+// recordStates collects every published state.
+func recordStates(mu *sync.Mutex, states *[]types.AgentSnapshot) func(*agent.Options) {
+	return func(o *agent.Options) {
+		o.OnState = func(s *types.AgentSnapshot) {
+			mu.Lock()
+			*states = append(*states, *s)
+			mu.Unlock()
+		}
+	}
+}
+
+func TestATurnThatSaysNothingAfterItsToolCallEndsTalking(t *testing.T) {
+	var mu sync.Mutex
+	var states []types.AgentSnapshot
+	lights := &recordingTool{name: "control_device", result: "ok"}
+	fake := newFakeOpenAI(t,
+		sayThenCall("resp_1", "Turning off the lights.", fnCall{"call_1", "control_device", `{}`}),
+		text("resp_2", ""),
+	)
+	a, _ := newAgent(t, fake, recordStates(&mu, &states), lights)
+
+	converse(t, a, "conv-1", "Lights off")
+
+	mu.Lock()
+	defer mu.Unlock()
+	if last := states[len(states)-1]; last.State != types.AgentTalking || last.Reply != "Turning off the lights." || last.Tool != "" {
+		t.Errorf("last state = %+v, want talking with what was said", last)
+	}
+}
+
+// The display times talking from a state's At, so talking that resumes after
+// a slow tool is dated from then.
+func TestTalkingAfterAToolIsDatedFromWhenItResumes(t *testing.T) {
+	var mu sync.Mutex
+	var states []types.AgentSnapshot
+	var clk *clock
+	weather := &recordingTool{name: "get_weather", result: "rain"}
+	fake := newFakeOpenAI(t,
+		sayThenCall("resp_1", "Let me look outside.", fnCall{"call_1", "get_weather", `{}`}),
+		text("resp_2", "It's raining."),
+	)
+	a, clk := newAgent(t, fake, recordStates(&mu, &states), whileCalled{weather, func() { clk.Advance(3 * time.Second) }})
+
+	converse(t, a, "conv-1", "Weather?")
+
+	mu.Lock()
+	defer mu.Unlock()
+	var toolAt time.Time
+	for _, s := range states {
+		if s.Tool == "get_weather" {
+			toolAt = s.At
+		}
+	}
+	if last := states[len(states)-1]; last.State != types.AgentTalking || !last.At.After(toolAt) {
+		t.Errorf("last state = %s at %v, want talking dated after the tool started at %v", last.State, last.At, toolAt)
 	}
 }
