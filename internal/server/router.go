@@ -56,6 +56,9 @@ type Options struct {
 	// ChatGPTIssuer is the Sign in with ChatGPT authorization server; empty
 	// uses chatgpt.DefaultIssuer.
 	ChatGPTIssuer string
+	// DadJokes is where Ziggy's occasional dad jokes come from (see
+	// dadjoke.DefaultURL); empty tells none.
+	DadJokes string
 }
 
 func New(ctx context.Context, o Options) (*Server, http.Handler, error) {
@@ -107,7 +110,7 @@ func New(ctx context.Context, o Options) (*Server, http.Handler, error) {
 	stations := tide.NewDirectory(s.tide.HTTPClient(), tide.DefaultBaseURL)
 	s.stationSearch = stations.Search
 
-	s.newAgent(o.ChatGPTIssuer)
+	s.newAgent(o.ChatGPTIssuer, o.DadJokes)
 
 	current := cfg.Get()
 	s.applyFetcherConfig(ctx, current, false)

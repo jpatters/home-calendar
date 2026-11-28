@@ -14,6 +14,7 @@ import (
 
 	"github.com/jpatters/home-calendar/internal/agent/tools"
 	"github.com/jpatters/home-calendar/internal/config"
+	"github.com/jpatters/home-calendar/internal/dadjoke"
 	"github.com/jpatters/home-calendar/internal/memories"
 	"github.com/jpatters/home-calendar/internal/secrets"
 	"github.com/jpatters/home-calendar/internal/server"
@@ -40,7 +41,7 @@ func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
 
-	srv, handler, err := server.New(ctx, server.Options{Config: store, Secrets: st.secrets, Memories: st.memories})
+	srv, handler, err := server.New(ctx, server.Options{Config: store, Secrets: st.secrets, Memories: st.memories, DadJokes: dadjoke.DefaultURL})
 	if err != nil {
 		log.Fatalf("start server: %v", err)
 	}

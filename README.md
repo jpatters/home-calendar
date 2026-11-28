@@ -86,7 +86,9 @@ private network.
   character living in a pixel-art room panel: it thinks, talks (with a speech
   bubble), sleeps during quiet hours, dresses for the season and for Canadian
   holidays (from two days before each holiday), and its window shows the time
-  of day and the current weather. Optionally, people can tap Ziggy to type a
+  of day and the current weather. Now and then (about one turn in ten, never
+  in quiet hours) Ziggy ends an answer with a dad joke from
+  [icanhazdadjoke.com](https://icanhazdadjoke.com). Optionally, people can tap Ziggy to type a
   message instead of speaking.
 - **Config**: single JSON file on a bind-mounted volume. The assistant's
   credentials live in a separate, private `secrets.json` next to it.
@@ -367,12 +369,13 @@ newline-delimited JSON instead: a `{"type": "item", "content": "..."}` line
 for each piece of the reply as Ziggy writes it, then `{"type": "end"}`, so
 Home Assistant can start speaking a long reply before it is finished. If the
 turn fails after some text was sent, the apology follows as one more item. When the request comes from a voice
-device (it carries a `device_id`), the reply also carries
+device (it carries a `device_id`) and Ziggy's reply ends in a question (say,
+"Which lights, the kitchen or the living room?"), the reply also carries
 `"continue_conversation": true` (on the end line when streaming), so the
-device keeps listening for a follow-up without the wake word; this needs the
-patched Webhook Conversation below. Apologies don't keep it listening. It
-stops on its own when nobody speaks, but a nearby TV or conversation can be
-heard as a follow-up. It answers `200`
+device keeps listening for the answer without the wake word. Other answers
+and apologies end the conversation. It stops on its own when nobody speaks,
+after about 15 seconds, but a nearby TV or conversation can be heard as a
+follow-up. It answers `200`
 even when the assistant is disabled, isn't connected, or fails — the `output`
 then explains the problem — because Home Assistant speaks nothing on an error
 status. Only a missing or blank `query` gets `400`. Follow-ups within five
@@ -506,9 +509,9 @@ key" or "Not connected").
      Assistant 2026.4 or newer): HACS → ⋮ → **Custom repositories**, add
      `https://github.com/jpatters/webhook-conversation` as an
      **Integration**, install it (1.13.0 or newer) and restart Home
-     Assistant. This fork of `eulemitkeule/webhook-conversation` lets Ziggy
-     keep the voice device listening for a follow-up after every reply; with
-     the original, it only keeps listening after a question.
+     Assistant. This fork of `eulemitkeule/webhook-conversation` passes on
+     Ziggy's request to keep the voice device listening. Ziggy only asks after
+     a question, which is also when the original keeps listening.
    - **Settings → Devices & services → Add integration → Webhook
      Conversation**, then on its page **Add Entry → Conversation Agent** with
      **Webhook URL** `http://<host>:8080/api/agent/converse` (the host port

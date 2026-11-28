@@ -641,25 +641,44 @@ func postConverseLines(t *testing.T, app *httptest.Server, body string) []map[st
 	return out
 }
 
-func TestSpokenRepliesAskTheVoiceDeviceToKeepListening(t *testing.T) {
-	openai, _ := fakeResponsesAPI(t, "The kitchen lights are off.")
+// A spoken question, like a clarifying one, keeps the voice device listening
+// so the answer needs no wake word.
+func TestSpokenQuestionsAskTheVoiceDeviceToKeepListening(t *testing.T) {
+	openai, _ := fakeResponsesAPI(t, "Which lights, the kitchen or the living room? ")
 	app := agentApp(t, true, "sk-test", openai.URL)
 
-	_, body := postConverse(t, app, `{"conversation_id":"c","query":"turn off the kitchen lights","device_id":"echo"}`)
+	_, body := postConverse(t, app, `{"conversation_id":"c","query":"turn off the lights","device_id":"echo"}`)
 	if body["continue_conversation"] != true {
 		t.Errorf("JSON reply = %v, want continue_conversation true", body)
 	}
 
-	lines := postConverseLines(t, app, `{"conversation_id":"c2","query":"turn off the kitchen lights","device_id":"echo","stream":true}`)
+	lines := postConverseLines(t, app, `{"conversation_id":"c2","query":"turn off the lights","device_id":"echo","stream":true}`)
 	if end := lines[len(lines)-1]; end["type"] != "end" || end["continue_conversation"] != true {
 		t.Errorf("stream end = %v, want continue_conversation true", end)
 	}
 }
 
-func TestTypedRepliesDontKeepTheMicOpen(t *testing.T) {
+// Home Assistant listens for 15 seconds after a reply when nobody speaks, so
+// an answer that asks nothing ends the conversation.
+func TestSpokenAnswersDontKeepTheMicOpen(t *testing.T) {
 	openai, _ := fakeResponsesAPI(t, "The kitchen lights are off.")
 	app := agentApp(t, true, "sk-test", openai.URL)
-	if _, body := postConverse(t, app, `{"conversation_id":"c","query":"turn off the kitchen lights"}`); body["continue_conversation"] != nil {
+
+	_, body := postConverse(t, app, `{"conversation_id":"c","query":"turn off the kitchen lights","device_id":"echo"}`)
+	if body["output"] != "The kitchen lights are off." || body["continue_conversation"] != nil {
+		t.Errorf("JSON reply = %v, want it spoken without continue_conversation", body)
+	}
+
+	lines := postConverseLines(t, app, `{"conversation_id":"c2","query":"turn off the kitchen lights","device_id":"echo","stream":true}`)
+	if end := lines[len(lines)-1]; end["type"] != "end" || end["continue_conversation"] != nil {
+		t.Errorf("stream end = %v, want no continue_conversation", end)
+	}
+}
+
+func TestTypedRepliesDontKeepTheMicOpen(t *testing.T) {
+	openai, _ := fakeResponsesAPI(t, "Which lights, the kitchen or the living room?")
+	app := agentApp(t, true, "sk-test", openai.URL)
+	if _, body := postConverse(t, app, `{"conversation_id":"c","query":"turn off the lights"}`); body["continue_conversation"] != nil {
 		t.Errorf("typed reply = %v, want no continue_conversation", body)
 	}
 }
@@ -674,6 +693,19 @@ func TestSpokenApologiesDontKeepTheMicOpen(t *testing.T) {
 
 	if body["output"] == "" || body["continue_conversation"] != nil {
 		t.Errorf("apology = %v, want it spoken without continue_conversation", body)
+	}
+}
+
+// A turn that fails after streaming a question apologises, and an apology
+// won't be helped by a follow-up.
+func TestAQuestionCutOffByAFailureDoesntKeepTheMicOpen(t *testing.T) {
+	openai, release := writingResponses(t, "Which lights?", "")
+	app := agentApp(t, true, "sk-test", openai.URL)
+
+	lines := postConverseWhileWriting(t, app, release, `{"conversation_id":"c","query":"turn off the lights","device_id":"echo","stream":true}`)
+
+	if end := lines[len(lines)-1]; end["type"] != "end" || end["continue_conversation"] != nil {
+		t.Errorf("stream end = %v, want no continue_conversation after the apology", end)
 	}
 }
 
@@ -780,8 +812,20 @@ func TestAgentConverseStreamsTheReplyAsTheModelWritesIt(t *testing.T) {
 	if got := spokenText(lines); got != "It's sunny and minus three." {
 		t.Errorf("streamed items = %q, want the whole reply", got)
 	}
+	if end := lines[len(lines)-1]; end["type"] != "end" {
+		t.Errorf("last line = %v, want the end of the stream", end)
+	}
+}
+
+// The question mark comes in the last piece of a streamed reply.
+func TestAStreamedQuestionKeepsTheVoiceDeviceListening(t *testing.T) {
+	openai, release := writingResponses(t, "Which lights, the kitchen ", "or the living room?")
+	app := agentApp(t, true, "sk-test", openai.URL)
+
+	lines := postConverseWhileWriting(t, app, release, `{"conversation_id":"c","query":"turn off the lights","device_id":"echo","stream":true}`)
+
 	if end := lines[len(lines)-1]; end["type"] != "end" || end["continue_conversation"] != true {
-		t.Errorf("stream end = %v, want an end that keeps listening", end)
+		t.Errorf("stream end = %v, want an end that keeps listening for the answer", end)
 	}
 }
 
