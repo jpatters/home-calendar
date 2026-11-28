@@ -137,7 +137,7 @@ func (s *Server) handleAgentConverse(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.cfg.Get().Agent.Enabled {
-		writeSpoken(w, body.Stream, agentDisabledReply)
+		writeSpoken(w, body.Stream, agentDisabledReply, false)
 		return
 	}
 	converse := s.agent.Converse
@@ -148,19 +148,31 @@ func (s *Server) handleAgentConverse(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		log.Printf("agent: %v", err)
 	}
-	writeSpoken(w, body.Stream, reply)
+	// A voice device keeps listening after every reply, so a follow-up needs
+	// no wake word. Webhook Conversation passes this on from version 1.13.0
+	// of the jpatters fork; it otherwise only continues after a question.
+	writeSpoken(w, body.Stream, reply, body.DeviceID != "")
 }
 
 // writeSpoken answers Home Assistant's Webhook Conversation integration: a
 // single {"output"} object, or, when it asked to stream, newline-delimited
-// JSON with the whole reply as one item followed by an end marker.
-func writeSpoken(w http.ResponseWriter, stream bool, reply string) {
+// JSON with the whole reply as one item followed by an end marker. listen
+// asks the voice device to keep listening for a follow-up.
+func writeSpoken(w http.ResponseWriter, stream bool, reply string, listen bool) {
 	if !stream {
-		writeJSON(w, http.StatusOK, map[string]string{"output": reply})
+		out := map[string]any{"output": reply}
+		if listen {
+			out["continue_conversation"] = true
+		}
+		writeJSON(w, http.StatusOK, out)
 		return
 	}
 	w.Header().Set("Content-Type", "application/x-ndjson")
 	enc := json.NewEncoder(w)
 	_ = enc.Encode(map[string]string{"type": "item", "content": reply})
-	_ = enc.Encode(map[string]string{"type": "end"})
+	end := map[string]any{"type": "end"}
+	if listen {
+		end["continue_conversation"] = true
+	}
+	_ = enc.Encode(end)
 }
