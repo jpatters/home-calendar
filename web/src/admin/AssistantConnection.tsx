@@ -4,10 +4,12 @@ import {
   clearAgentApiKey,
   clearAgentGoogle,
   clearAgentHomeAssistant,
+  clearAgentReminders,
   completeChatGPTSignIn,
   putAgentApiKey,
   putAgentGoogle,
   putAgentHomeAssistant,
+  putAgentReminders,
   signOutChatGPT,
   startChatGPTSignIn,
 } from "../api";
@@ -58,6 +60,7 @@ export default function AssistantConnection({ auth, onAuth }: Props) {
       <ApiKey auth={auth} onAuth={onAuth} />
       <GoogleCalendar auth={auth} onAuth={onAuth} />
       <HomeAssistant auth={auth} onAuth={onAuth} />
+      <AppleReminders auth={auth} onAuth={onAuth} />
     </div>
   );
 }
@@ -286,54 +289,72 @@ function GoogleKeySteps() {
   );
 }
 
-// The Home Assistant connection takes an address and a token together; the
-// server checks them against Home Assistant before saving.
-function HomeAssistant({ auth, onAuth }: Props) {
+interface Service {
+  set: boolean;
+  fromEnv: boolean;
+  url: string;
+}
+
+interface ServiceProps {
+  onAuth: (a: AgentAuth) => void;
+  legend: string;
+  service: Service;
+  envVar: string;
+  addressLabel: string;
+  placeholder: string;
+  tokenLabel: string;
+  steps: ReactNode;
+  save: (url: string, token: string) => Promise<AgentAuth>;
+  clear: () => Promise<AgentAuth>;
+  savedURL: (a: AgentAuth) => string;
+}
+
+// A household service connection takes an address and a token together; the
+// server checks them against the service before saving.
+function ServiceConnection(p: ServiceProps) {
   const { busy, error, run } = useAction();
-  const ha = auth.homeAssistant;
-  const [url, setUrl] = useState(ha.url);
+  const [url, setUrl] = useState(p.service.url);
   const [token, setToken] = useState("");
-  const locked = ha.fromEnv;
+  const locked = p.service.fromEnv;
 
   const connect = async () => {
-    const next = await run(() => putAgentHomeAssistant(url, token));
+    const next = await run(() => p.save(url, token));
     if (!next) return;
-    setUrl(next.homeAssistant.url);
+    setUrl(p.savedURL(next));
     setToken("");
-    onAuth(next);
+    p.onAuth(next);
   };
 
   const disconnect = async () => {
-    const next = await run(clearAgentHomeAssistant);
+    const next = await run(p.clear);
     if (!next) return;
     setUrl("");
-    onAuth(next);
+    p.onAuth(next);
   };
 
-
   const status = locked
-    ? `Set by environment (HOME_ASSISTANT_TOKEN): ${ha.url}`
-    : ha.set
-      ? `Connected to ${ha.url}`
+    ? `Set by environment (${p.envVar}): ${p.service.url}`
+    : p.service.set
+      ? `Connected to ${p.service.url}`
       : "Not set up";
 
   return (
     <fieldset>
-      <legend>Home Assistant</legend>
-      <HomeAssistantSteps />
+      <legend>{p.legend}</legend>
+      {p.steps}
       <label>
-        <span>Address</span>
+        <span>{p.addressLabel}</span>
         <input
           type="url"
           autoComplete="off"
-          placeholder="http://homeassistant.local:8123"
+          placeholder={p.placeholder}
           disabled={locked}
           value={url}
           onChange={(e) => setUrl(e.target.value)}
         />
       </label>
       <label>
-        <span>Long-lived access token</span>
+        <span>{p.tokenLabel}</span>
         <input
           type="password"
           autoComplete="off"
@@ -347,12 +368,75 @@ function HomeAssistant({ auth, onAuth }: Props) {
         <button disabled={locked || busy || !url.trim() || !token.trim()} onClick={() => void connect()}>
           Connect
         </button>
-        <button disabled={locked || busy || !ha.set} onClick={() => void disconnect()}>
+        <button disabled={locked || busy || !p.service.set} onClick={() => void disconnect()}>
           Disconnect
         </button>
       </div>
       {error && <div className="error">{error}</div>}
     </fieldset>
+  );
+}
+
+function HomeAssistant({ auth, onAuth }: Props) {
+  return (
+    <ServiceConnection
+      onAuth={onAuth}
+      legend="Home Assistant"
+      service={auth.homeAssistant}
+      envVar="HOME_ASSISTANT_TOKEN"
+      addressLabel="Address"
+      placeholder="http://homeassistant.local:8123"
+      tokenLabel="Long-lived access token"
+      steps={<HomeAssistantSteps />}
+      save={putAgentHomeAssistant}
+      clear={clearAgentHomeAssistant}
+      savedURL={(a) => a.homeAssistant.url}
+    />
+  );
+}
+
+function AppleReminders({ auth, onAuth }: Props) {
+  return (
+    <ServiceConnection
+      onAuth={onAuth}
+      legend="Apple Reminders"
+      service={auth.reminders}
+      envVar="REMINDERS_TOKEN"
+      addressLabel="Mac address"
+      placeholder="http://mac-mini.local:8787"
+      tokenLabel="Service token"
+      steps={<RemindersSteps />}
+      save={putAgentReminders}
+      clear={clearAgentReminders}
+      savedURL={(a) => a.reminders.url}
+    />
+  );
+}
+
+function RemindersSteps() {
+  return (
+    <details className="setup-steps">
+      <summary>How to connect Apple Reminders</summary>
+      <ol>
+        <li>
+          Apple has no online access to Reminders, so a small service runs on a Mac that stays on and is signed in
+          to the iCloud account that owns (or was invited to) your lists.
+        </li>
+        <li>
+          On that Mac, build and start <strong>reminders-bridge</strong> with a random token in{" "}
+          <strong>REMINDERS_TOKEN</strong>, following <strong>cmd/reminders-bridge/README.md</strong> in this
+          project.
+        </li>
+        <li>
+          When macOS asks, allow Reminders access. You can change it later in{" "}
+          <strong>System Settings → Privacy & Security → Reminders</strong>.
+        </li>
+        <li>
+          Enter the Mac's address (such as http://192.168.1.30:8787) and the same token below, press{" "}
+          <strong>Connect</strong>, then tick the lists Ziggy can use. He can't see any others.
+        </li>
+      </ol>
+    </details>
   );
 }
 

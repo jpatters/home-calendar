@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { Agent, AgentAuth, AgentEffort } from "../types";
 import { getAgentAuth } from "../api";
 import AssistantConnection from "./AssistantConnection";
+import ReminderLists from "./ReminderLists";
 
 interface Props {
   value: Agent;
@@ -54,6 +55,13 @@ export default function AssistantPanel({ value, onChange }: Props) {
       </div>
       {statusFailed && <div className="hint">Status unavailable</div>}
       {auth && <AssistantConnection auth={auth} onAuth={setAuth} />}
+      {auth?.reminders.set && (
+        <ReminderLists
+          macURL={auth.reminders.url}
+          value={value.reminderLists}
+          onChange={(reminderLists) => onChange({ ...value, reminderLists })}
+        />
+      )}
       <div className="form-grid">
         <label>
           <span>Model</span>

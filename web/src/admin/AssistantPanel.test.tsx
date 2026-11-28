@@ -15,6 +15,7 @@ function agentConfig(overrides: Partial<Agent> = {}): Agent {
     quietStart: "22:00",
     quietEnd: "07:00",
     voiceDelayMs: 0,
+    reminderLists: [],
     ...overrides,
   };
 }
@@ -25,6 +26,7 @@ interface AuthOverrides {
   apiKey?: Partial<AgentAuth["apiKey"]>;
   google?: Partial<AgentAuth["google"]>;
   homeAssistant?: Partial<AgentAuth["homeAssistant"]>;
+  reminders?: Partial<AgentAuth["reminders"]>;
 }
 
 function agentAuth(overrides: AuthOverrides = {}): AgentAuth {
@@ -34,6 +36,7 @@ function agentAuth(overrides: AuthOverrides = {}): AgentAuth {
     apiKey: { set: false, fromEnv: false, ...overrides.apiKey },
     google: { set: false, fromEnv: false, serviceAccountEmail: "", ...overrides.google },
     homeAssistant: { set: false, fromEnv: false, url: "", ...overrides.homeAssistant },
+    reminders: { set: false, fromEnv: false, url: "", ...overrides.reminders },
   };
 }
 
@@ -82,6 +85,14 @@ function defaultRoutes(): Record<string, Handler> {
     "PUT /api/agent/auth/home-assistant": (init) =>
       update({ homeAssistant: { set: true, fromEnv: false, url: (bodyOf(init) as { url: string }).url } }),
     "DELETE /api/agent/auth/home-assistant": () => update({ homeAssistant: { set: false, fromEnv: false, url: "" } }),
+    "PUT /api/agent/auth/reminders": (init) =>
+      update({ reminders: { set: true, fromEnv: false, url: (bodyOf(init) as { url: string }).url } }),
+    "DELETE /api/agent/auth/reminders": () => update({ reminders: { set: false, fromEnv: false, url: "" } }),
+    "GET /api/agent/reminders/lists": () =>
+      json([
+        { id: "groc", title: "Groceries" },
+        { id: "priv", title: "Private" },
+      ]),
     "PUT /api/config": (init) => new Response(String(init?.body), { status: 200 }),
   };
 }
@@ -471,6 +482,88 @@ describe("AssistantPanel connection", () => {
       expect(await ha.findByText(/Set by environment \(HOME_ASSISTANT_TOKEN\)/)).toBeTruthy();
       expect((ha.getByRole("button", { name: "Disconnect" }) as HTMLButtonElement).disabled).toBe(true);
       expect((ha.getByLabelText("Address") as HTMLInputElement).disabled).toBe(true);
+    });
+  });
+
+  describe("Apple Reminders", () => {
+    test("explains how to run the Reminders service on the Mac", async () => {
+      renderPanel();
+      const rem = await waitFor(() => group("Apple Reminders"));
+      fireEvent.click(rem.getByText("How to connect Apple Reminders"));
+
+      expect(rem.getByText(/REMINDERS_TOKEN/)).toBeTruthy();
+      expect(rem.getByText(/Privacy & Security → Reminders/)).toBeTruthy();
+    });
+
+    test("connecting sends the address and token, then shows where it's connected and clears the token", async () => {
+      renderPanel();
+      const rem = await waitFor(() => group("Apple Reminders"));
+      expect(await rem.findByText("Not set up")).toBeTruthy();
+      fireEvent.change(rem.getByLabelText("Mac address"), { target: { value: "http://mac-mini.local:8787" } });
+      const token = rem.getByLabelText("Service token") as HTMLInputElement;
+      expect(token.type).toBe("password");
+      fireEvent.change(token, { target: { value: "mac-secret" } });
+      fireEvent.click(rem.getByRole("button", { name: "Connect" }));
+
+      expect(await rem.findByText("Connected to http://mac-mini.local:8787")).toBeTruthy();
+      const [, init] = requests("PUT", "/api/agent/auth/reminders")[0];
+      expect(bodyOf(init)).toEqual({ url: "http://mac-mini.local:8787", token: "mac-secret" });
+      expect(token.value).toBe("");
+    });
+
+    test("is locked when set by the environment", async () => {
+      auth = agentAuth({ reminders: { set: true, fromEnv: true, url: "http://mac:8787" } });
+      renderPanel();
+      const rem = await waitFor(() => group("Apple Reminders"));
+      expect(await rem.findByText(/Set by environment \(REMINDERS_TOKEN\)/)).toBeTruthy();
+      expect((rem.getByRole("button", { name: "Disconnect" }) as HTMLButtonElement).disabled).toBe(true);
+    });
+
+    test("offers no lists until Reminders is connected", async () => {
+      renderPanel();
+      await waitFor(() => group("Apple Reminders"));
+      expect(screen.queryByRole("group", { name: "Lists Ziggy can use" })).toBeNull();
+      expect(requests("GET", "/api/agent/reminders/lists")).toHaveLength(0);
+    });
+
+    test("once connected, ticking a list lets Ziggy use it and unticking takes it away", async () => {
+      auth = agentAuth({ reminders: { set: true, url: "http://mac:8787" } });
+      const captured = renderPanel(agentConfig({ reminderLists: ["priv"] }));
+      const lists = await waitFor(() => group("Lists Ziggy can use"));
+      const groceries = (await lists.findByLabelText("Groceries")) as HTMLInputElement;
+      const priv = lists.getByLabelText("Private") as HTMLInputElement;
+      expect(groceries.checked).toBe(false);
+      expect(priv.checked).toBe(true);
+
+      fireEvent.click(groceries);
+      expect(captured()?.reminderLists).toEqual(["priv", "groc"]);
+      fireEvent.click(priv);
+      expect(captured()?.reminderLists).toEqual([]);
+    });
+
+    test("says so when the Mac's lists can't be loaded", async () => {
+      auth = agentAuth({ reminders: { set: true, url: "http://mac:8787" } });
+      routes["GET /api/agent/reminders/lists"] = () => json({ error: "Couldn't reach the Reminders service at mac:8787." }, 502);
+      renderPanel();
+      const lists = await waitFor(() => group("Lists Ziggy can use"));
+      expect(await lists.findByText("Couldn't reach the Reminders service at mac:8787.")).toBeTruthy();
+
+      routes = defaultRoutes();
+      fireEvent.click(lists.getByRole("button", { name: "Try again" }));
+      expect(await lists.findByLabelText("Groceries")).toBeTruthy();
+      expect(lists.queryByText(/Couldn't reach/)).toBeNull();
+    });
+
+    test("says it's loading while the Mac answers", async () => {
+      auth = agentAuth({ reminders: { set: true, url: "http://mac:8787" } });
+      const release = holdRoute("GET /api/agent/reminders/lists");
+      renderPanel();
+      const lists = await waitFor(() => group("Lists Ziggy can use"));
+      expect(lists.getByText("Loading lists…")).toBeTruthy();
+
+      await release();
+      expect(await lists.findByLabelText("Groceries")).toBeTruthy();
+      expect(lists.queryByText("Loading lists…")).toBeNull();
     });
   });
 

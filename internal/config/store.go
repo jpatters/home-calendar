@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -224,6 +225,13 @@ func normalizeAgent(cur, def types.Agent) types.Agent {
 		cur.QuietEnd = def.QuietEnd
 	}
 	cur.VoiceDelayMs = min(max(cur.VoiceDelayMs, 0), maxVoiceDelayMs)
+	lists := []string{}
+	for _, id := range cur.ReminderLists {
+		if id = strings.TrimSpace(id); id != "" && !slices.Contains(lists, id) {
+			lists = append(lists, id)
+		}
+	}
+	cur.ReminderLists = lists
 	return cur
 }
 

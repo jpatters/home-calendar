@@ -28,6 +28,8 @@ func noEnv(t *testing.T) {
 	t.Setenv(secrets.EnvGoogleServiceAccount, "")
 	t.Setenv(secrets.EnvHomeAssistantURL, "")
 	t.Setenv(secrets.EnvHomeAssistantToken, "")
+	t.Setenv(secrets.EnvRemindersURL, "")
+	t.Setenv(secrets.EnvRemindersToken, "")
 }
 
 func TestPathForSitsBesideTheConfigFile(t *testing.T) {
@@ -275,5 +277,43 @@ func TestHomeAssistantFromTheEnvironmentOverridesAndCannotBeChanged(t *testing.T
 	}
 	if err := s.ClearHomeAssistant(); !errors.Is(err, secrets.ErrFromEnv) {
 		t.Errorf("ClearHomeAssistant err = %v, want ErrFromEnv", err)
+	}
+}
+
+func TestRemindersConnectionIsSavedAndCleared(t *testing.T) {
+	noEnv(t)
+	dir := t.TempDir()
+	s := openIn(t, dir)
+
+	if err := s.SetReminders("http://192.168.68.30:8787", "mac-token"); err != nil {
+		t.Fatalf("SetReminders: %v", err)
+	}
+	want := secrets.Reminders{URL: "http://192.168.68.30:8787", Token: "mac-token"}
+	if got := openIn(t, dir).Reminders(); got != want {
+		t.Errorf("after reopen = %+v, want %+v", got, want)
+	}
+	if err := s.ClearReminders(); err != nil {
+		t.Fatalf("ClearReminders: %v", err)
+	}
+	if got := openIn(t, dir).Reminders(); got != (secrets.Reminders{}) {
+		t.Errorf("after clear = %+v, want empty", got)
+	}
+}
+
+func TestRemindersFromTheEnvironmentWinAndCantBeChanged(t *testing.T) {
+	noEnv(t)
+	t.Setenv(secrets.EnvRemindersURL, "http://mac-mini.local:8787")
+	t.Setenv(secrets.EnvRemindersToken, "env-token")
+	s := openIn(t, t.TempDir())
+
+	want := secrets.Reminders{URL: "http://mac-mini.local:8787", Token: "env-token", FromEnv: true}
+	if got := s.Reminders(); got != want {
+		t.Errorf("Reminders = %+v, want %+v", got, want)
+	}
+	if err := s.SetReminders("http://other:8787", "x"); !errors.Is(err, secrets.ErrFromEnv) {
+		t.Errorf("SetReminders err = %v, want ErrFromEnv", err)
+	}
+	if err := s.ClearReminders(); !errors.Is(err, secrets.ErrFromEnv) {
+		t.Errorf("ClearReminders err = %v, want ErrFromEnv", err)
 	}
 }

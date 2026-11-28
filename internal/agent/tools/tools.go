@@ -62,11 +62,14 @@ type Deps struct {
 	Pool     PoolControl
 	Memories MemoryStore
 	Home     HomeControl
+	// Lists, when set, reaches the household's Apple Reminders lists.
+	Lists ListsControl
 }
 
 // All returns every tool, in the order they are offered to the model. The
-// calendar write tools are left out when there is no Google client, so the
-// model never offers changes it cannot make.
+// calendar write tools are left out when there is no Google client, and the
+// list tools when Reminders isn't connected, so the model never offers
+// changes it cannot make.
 func All(d Deps) []agent.Tool {
 	if d.Location == nil {
 		d.Location = time.Local
@@ -94,5 +97,8 @@ func All(d Deps) []agent.Tool {
 		listDevices(d),
 		controlDevice(d),
 	)
+	if d.Lists != nil {
+		all = append(all, getLists(d), addToList(d), checkOff(d))
+	}
 	return all
 }

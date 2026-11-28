@@ -114,6 +114,8 @@ export interface Agent {
   quietEnd: string;
   /** How long the display waits before talking on a spoken turn. */
   voiceDelayMs: number;
+  /** Ids of the Apple Reminders lists Ziggy may read and change. */
+  reminderLists: string[];
 }
 
 export interface Config {
@@ -293,12 +295,19 @@ export interface Memory {
   updated: string;
 }
 
+/** A list in the Mac's Apple Reminders. */
+export interface ReminderList {
+  id: string;
+  title: string;
+}
+
 export interface AgentAuth {
   using: "chatgpt" | "apiKey" | "none";
   chatgpt: { signedIn: boolean; email: string };
   apiKey: { set: boolean; fromEnv: boolean };
   google: { set: boolean; fromEnv: boolean; serviceAccountEmail: string };
   homeAssistant: { set: boolean; fromEnv: boolean; url: string };
+  reminders: { set: boolean; fromEnv: boolean; url: string };
   /** Present only after a sign-out OpenAI didn't confirm. */
   warning?: string;
 }

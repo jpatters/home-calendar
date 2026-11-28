@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/responses"
@@ -29,6 +30,10 @@ func NewRegistry(tools ...Tool) *Registry {
 	return &Registry{tools: tools}
 }
 
+func (r *Registry) has(name string) bool {
+	return r != nil && slices.ContainsFunc(r.tools, func(t Tool) bool { return t.Name() == name })
+}
+
 // toolNamespace groups every tool, as Sign in with ChatGPT requires function
 // tools to be offered inside a namespace.
 const toolNamespace = "calendar"
@@ -48,7 +53,7 @@ func (r *Registry) params() []responses.ToolUnionParam {
 	}
 	return []responses.ToolUnionParam{{OfNamespace: &responses.NamespaceToolParam{
 		Name:        toolNamespace,
-		Description: "Tools for the family's wall calendar: calendars, scores, weather, hot tub and pool, memories and the home's devices.",
+		Description: "Tools for the family's wall calendar: calendars, scores, weather, hot tub and pool, memories, the home's devices and shared lists.",
 		Tools:       fns,
 	}}}
 }

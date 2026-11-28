@@ -3,6 +3,7 @@ module github.com/jpatters/home-calendar
 go 1.26.0
 
 require (
+	github.com/BRO3886/go-eventkit v0.16.0
 	github.com/arran4/golang-ical v0.3.2
 	github.com/coder/websocket v1.8.15
 	github.com/google/uuid v1.6.0

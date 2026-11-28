@@ -64,6 +64,7 @@ export function buildConfig(
       quietStart: "22:00",
       quietEnd: "07:00",
       voiceDelayMs: 0,
+      reminderLists: [],
     },
     display: {
       defaultView: "week",
