@@ -12,6 +12,7 @@ import (
 	"time"
 	_ "time/tzdata"
 
+	"github.com/jpatters/home-calendar/internal/agent/tools"
 	"github.com/jpatters/home-calendar/internal/config"
 	"github.com/jpatters/home-calendar/internal/memories"
 	"github.com/jpatters/home-calendar/internal/secrets"
@@ -19,6 +20,9 @@ import (
 )
 
 func main() {
+	// Started again as run_code's sandbox, this runs one program and exits.
+	tools.ServeSandboxIfAsked()
+
 	configPath := envOr("CONFIG_PATH", "/data/config.json")
 	addr := envOr("LISTEN_ADDR", ":8080")
 

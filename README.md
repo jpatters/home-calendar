@@ -70,7 +70,13 @@ private network.
   network without host networking.
 - **Assistant (Ziggy)**: optional voice assistant that can answer questions
   about the calendar, live game scores and the weather, add/change/delete
-  calendar events, and read or change the hot tub and pool temperatures. It
+  calendar events, and read or change the hot tub and pool temperatures. For
+  questions that combine several lookups (say, the next practice this month)
+  it can write a short JavaScript program that can only look things up, never
+  change anything. Each program runs in a short-lived sandbox process (the
+  server binary started again), limited to 5 seconds and 256 MB, so a runaway
+  program can't affect the server; the lookups themselves still run in the
+  server. It
   runs on the OpenAI Responses API, using your ChatGPT subscription via
   **Sign in with ChatGPT** or, as a fallback, an OpenAI API key — both set up
   in the admin **Assistant** tab, along with the model and reasoning effort
