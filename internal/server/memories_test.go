@@ -148,8 +148,8 @@ func TestZiggyIsGivenTheMemoriesAndTheToolsToChangeThem(t *testing.T) {
 
 	openai.mu.Lock()
 	defer openai.mu.Unlock()
-	if len(openai.instructions) == 0 || !strings.Contains(openai.instructions[0], "Emma has soccer on Tuesdays.") {
-		t.Errorf("instructions don't include the memory: %q", openai.instructions)
+	if len(openai.told) == 0 || !strings.Contains(openai.told[0], "Emma has soccer on Tuesdays.") {
+		t.Errorf("Ziggy isn't told the memory: %q", openai.told)
 	}
 	tools := strings.Join(openai.tools[0], " ")
 	for _, name := range []string{"remember", "update_memory", "forget"} {

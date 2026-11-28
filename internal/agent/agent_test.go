@@ -1,13 +1,16 @@
 package agent_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"reflect"
 	"sort"
@@ -354,13 +357,15 @@ func contentText(c any) string {
 	return fmt.Sprint(c)
 }
 
-// transcript renders a request's input items as readable lines:
-// "user: ...", "assistant: ...", "call <id> <namespace>.<name> <args>",
-// "output <id> <output>", or "<type>" for anything else.
+// transcript renders a request's input items, other than what Ziggy is told
+// in developer messages, as readable lines: "user: ...", "assistant: ...",
+// "call <id> <namespace>.<name> <args>", "output <id> <output>", or "<type>"
+// for anything else.
 func transcript(req map[string]any) []string {
 	var out []string
 	for _, m := range inputItems(req) {
 		switch {
+		case m["role"] == "developer":
 		case m["type"] == "function_call":
 			out = append(out, fmt.Sprintf("call %v %v.%v %v", m["call_id"], m["namespace"], m["name"], m["arguments"]))
 		case m["type"] == "function_call_output":
@@ -372,6 +377,17 @@ func transcript(req map[string]any) []string {
 		}
 	}
 	return out
+}
+
+// told returns everything a request tells Ziggy in developer messages.
+func told(req map[string]any) string {
+	var parts []string
+	for _, m := range inputItems(req) {
+		if m["role"] == "developer" {
+			parts = append(parts, contentText(m["content"]))
+		}
+	}
+	return strings.Join(parts, "\n")
 }
 
 // functionOutputs returns call_id -> output for every function_call_output
@@ -482,8 +498,8 @@ func TestEveryRequestIsStreamedUnstoredAndSelfContained(t *testing.T) {
 		if v, ok := req["previous_response_id"]; ok {
 			t.Errorf("request %d sent previous_response_id %v", i, v)
 		}
-		if s, _ := req["instructions"].(string); !strings.Contains(s, "Ziggy") {
-			t.Errorf("request %d instructions = %q, want Ziggy's instructions", i, s)
+		if s := told(req); !strings.Contains(s, "Ziggy") {
+			t.Errorf("request %d tells Ziggy %q, want Ziggy's instructions", i, s)
 		}
 		for _, item := range inputItems(req) {
 			if item["role"] == "system" {
@@ -941,7 +957,7 @@ func TestInstructionsIncludeLocalDateWeekdayAndZone(t *testing.T) {
 
 	converse(t, a, "conv-1", "what day is it")
 
-	instructions, _ := request(t, fake, 0)["instructions"].(string)
+	instructions := told(request(t, fake, 0))
 	for _, want := range []string{"Ziggy", "2026-11-26", "Thursday", "22:30", "America/Halifax"} {
 		if !strings.Contains(instructions, want) {
 			t.Errorf("instructions missing %q:\n%s", want, instructions)
@@ -949,6 +965,110 @@ func TestInstructionsIncludeLocalDateWeekdayAndZone(t *testing.T) {
 	}
 	if strings.Contains(instructions, "2026-11-27") {
 		t.Errorf("instructions use the UTC date, want local:\n%s", instructions)
+	}
+}
+
+// Prompt caching reuses a request's prefix only when it is identical, so
+// what Ziggy is always told opens every request, unchanged as the minutes
+// pass, and marked as a point to cache up to.
+func TestEveryRequestOpensWithTheSameCacheableInstructionsWhateverTheTime(t *testing.T) {
+	fake := newFakeOpenAI(t, text("resp_1", "ok"), text("resp_2", "ok"))
+	a, clk := newAgent(t, fake, nil)
+
+	converse(t, a, "conv-1", "what day is it")
+	clk.Advance(7 * time.Minute)
+	converse(t, a, "conv-2", "and now")
+
+	first, second := inputItems(request(t, fake, 0)), inputItems(request(t, fake, 1))
+	if asJSON(first[0]) != asJSON(second[0]) {
+		t.Errorf("requests open differently:\n%s\n%s", asJSON(first[0]), asJSON(second[0]))
+	}
+	opening := first[0]
+	if opening["role"] != "developer" || !strings.Contains(contentText(opening["content"]), "Ziggy") {
+		t.Errorf("request opens with %s, want Ziggy's instructions as a developer message", asJSON(opening))
+	}
+	marked := false
+	parts, _ := opening["content"].([]any)
+	for _, raw := range parts {
+		part, _ := raw.(map[string]any)
+		bp, _ := part["prompt_cache_breakpoint"].(map[string]any)
+		marked = marked || (part["type"] == "input_text" && bp["mode"] == "explicit")
+	}
+	if !marked {
+		t.Errorf("opening instructions %s aren't marked as a cache breakpoint", asJSON(opening))
+	}
+	for i, req := range fake.requests() {
+		if v, ok := req["instructions"]; ok {
+			t.Errorf("request %d sends top-level instructions %v, which aren't cached", i, v)
+		}
+	}
+}
+
+// A follow-up resends the earlier turn exactly as it was sent, so the whole
+// conversation so far can come from the cache.
+func TestAFollowUpOnlyAddsToWhatTheEarlierTurnSent(t *testing.T) {
+	fake := newFakeOpenAI(t,
+		calls("resp_1", fnCall{"call_1", "lookup", `{"x":1}`}),
+		text("resp_2", "It's 4 degrees."),
+		text("resp_3", "Still 4."),
+	)
+	a, clk := newAgent(t, fake, nil, &recordingTool{name: "lookup", result: "4"})
+
+	converse(t, a, "conv-1", "how warm is it")
+	clk.Advance(time.Minute)
+	converse(t, a, "conv-1", "and now")
+
+	for _, pair := range [][2]int{{0, 1}, {1, 2}} {
+		earlier, later := inputItems(request(t, fake, pair[0])), inputItems(request(t, fake, pair[1]))
+		if len(later) <= len(earlier) || asJSON(later[:len(earlier)]) != asJSON(earlier) {
+			t.Errorf("request %d doesn't start with request %d's input:\n%s\n%s", pair[1], pair[0], asJSON(earlier), asJSON(later))
+		}
+	}
+}
+
+// The time changes every turn, so it is given with each turn, just before
+// the person's words, rather than in the instructions every request opens
+// with.
+func TestTheTimeIsGivenJustBeforeEachTurnsWords(t *testing.T) {
+	fake := newFakeOpenAI(t, text("resp_1", "ok"), text("resp_2", "ok"))
+	a, clk := newAgent(t, fake, nil)
+
+	converse(t, a, "conv-1", "what time is it")
+	clk.Advance(time.Minute)
+	converse(t, a, "conv-1", "and now")
+
+	items := inputItems(request(t, fake, 1))
+	last := items[len(items)-1]
+	before := items[len(items)-2]
+	if contentText(last["content"]) != "and now" || before["role"] != "developer" || !strings.Contains(contentText(before["content"]), "22:31") {
+		t.Errorf("follow-up ends %s, %s; want the time (22:31) told just before the person's words", asJSON(before), asJSON(last))
+	}
+	opening := contentText(items[0]["content"])
+	for _, changing := range []string{"22:3", "2026-11-26", "Thursday", agent.DescribeOutfit("pajamas")} {
+		if strings.Contains(opening, changing) {
+			t.Errorf("the opening instructions give %q, which changes from turn to turn:\n%s", changing, opening)
+		}
+	}
+}
+
+// The turn log says how much of each request came from the prompt cache.
+func TestTheTurnLogSaysHowMuchOfEachRequestWasCached(t *testing.T) {
+	reply := text("resp_1", "ok")
+	plain := reply.response
+	reply.response = strings.Replace(plain, `"model":"gpt-test",`, `"model":"gpt-test","usage":{"input_tokens":2810,"input_tokens_details":{"cached_tokens":2304},"output_tokens":5,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":2815},`, 1)
+	if reply.response == plain {
+		t.Fatal("couldn't add usage to the scripted response")
+	}
+	fake := newFakeOpenAI(t, reply)
+	a, _ := newAgent(t, fake, nil)
+	var logged bytes.Buffer
+	log.SetOutput(&logged) // process-wide: fine while these tests don't run in parallel
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+
+	converse(t, a, "conv-1", "hi")
+
+	if !strings.Contains(logged.String(), "2304 of 2810 cached") {
+		t.Errorf("log = %q, want it to say 2304 of 2810 input tokens were cached", logged.String())
 	}
 }
 
@@ -968,7 +1088,7 @@ func instructionsAt(t *testing.T, at time.Time, cfg func(*types.Config)) string 
 		clk.mu.Unlock()
 	}
 	converse(t, a, "conv-1", "hi")
-	instructions, _ := request(t, fake, 0)["instructions"].(string)
+	instructions := told(request(t, fake, 0))
 	return instructions
 }
 
@@ -1041,7 +1161,7 @@ func TestInstructionsListWhatZiggyRemembersAsNotesWithTheirIDs(t *testing.T) {
 
 	converse(t, a, "conv-1", "hi")
 
-	instructions, _ := request(t, fake, 0)["instructions"].(string)
+	instructions := told(request(t, fake, 0))
 	for _, want := range []string{soccer.ID, soccer.Text, pool.ID, pool.Text} {
 		if !strings.Contains(instructions, want) {
 			t.Errorf("instructions missing %q:\n%s", want, instructions)
@@ -1077,8 +1197,8 @@ func TestInstructionsReadMemoriesFreshEachTurn(t *testing.T) {
 	store.Add("Biscuit's birthday is in March.")
 	converse(t, a, "conv-1", "hi again")
 
-	first, _ := request(t, fake, 0)["instructions"].(string)
-	second, _ := request(t, fake, 1)["instructions"].(string)
+	first := told(request(t, fake, 0))
+	second := told(request(t, fake, 1))
 	if strings.Contains(first, "Biscuit's birthday") || !strings.Contains(second, "Biscuit's birthday") {
 		t.Errorf("a memory added between turns should appear only on the second turn")
 	}
@@ -1106,7 +1226,7 @@ func TestInstructionsNameConfiguredCalendars(t *testing.T) {
 
 	converse(t, a, "conv-1", "hi")
 
-	instructions, _ := request(t, fake, 0)["instructions"].(string)
+	instructions := told(request(t, fake, 0))
 	for _, want := range []string{"Family", "Hockey Practice"} {
 		if !strings.Contains(instructions, want) {
 			t.Errorf("instructions missing calendar %q:\n%s", want, instructions)
@@ -1411,7 +1531,7 @@ func TestSetCapabilitiesTakesEffectOnTheNextTurnAndIsPublished(t *testing.T) {
 	if got := toolNames(req); !reflect.DeepEqual(got, []string{"beta"}) {
 		t.Errorf("tools = %v, want only the new registry's beta", got)
 	}
-	if s, _ := req["instructions"].(string); !strings.Contains(s, "add, change and delete") {
+	if s := told(req); !strings.Contains(s, "add, change and delete") {
 		t.Errorf("instructions do not say calendar changes are possible:\n%s", s)
 	}
 
@@ -1505,7 +1625,7 @@ func TestInstructionsMentionSharedListsOnlyWhenTheListToolsAreThere(t *testing.T
 
 		converse(t, a, "conv-1", "what's on the grocery list")
 
-		instructions, _ := request(t, fake, 0)["instructions"].(string)
+		instructions := told(request(t, fake, 0))
 		if got := strings.Contains(instructions, "Reminders lists"); got != tc.want {
 			t.Errorf("with tools %v, mentions lists = %v, want %v", tc.tools, got, tc.want)
 		}

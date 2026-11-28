@@ -26,15 +26,16 @@ import (
 
 // fakeResponses emulates POST /responses as a server-sent event stream that
 // completes with reply, or answers 400 when reply is empty. It records the
-// Authorization header, tool names and instructions of every request.
+// Authorization header, tool names and what each request tells Ziggy in
+// developer messages.
 type fakeResponses struct {
 	*httptest.Server
-	hits         atomic.Int32
-	mu           sync.Mutex
-	auths        []string
-	tools        [][]string
-	instructions []string
-	bodies       []string
+	hits   atomic.Int32
+	mu     sync.Mutex
+	auths  []string
+	tools  [][]string
+	told   []string
+	bodies []string
 	// firstCall, when set, is a tool the first request calls (with
 	// firstArgs) before later requests answer with the reply.
 	firstCall, firstArgs string
@@ -67,8 +68,11 @@ func newFakeResponses(t *testing.T, reply string) *fakeResponses {
 		hit := f.hits.Add(1)
 		raw, _ := io.ReadAll(r.Body)
 		var body struct {
-			Instructions string `json:"instructions"`
-			Tools        []struct {
+			Input []struct {
+				Role    string          `json:"role"`
+				Content json.RawMessage `json:"content"`
+			} `json:"input"`
+			Tools []struct {
 				Type  string `json:"type"`
 				Name  string `json:"name"`
 				Tools []struct {
@@ -89,7 +93,23 @@ func newFakeResponses(t *testing.T, reply string) *fakeResponses {
 		f.mu.Lock()
 		f.auths = append(f.auths, r.Header.Get("Authorization"))
 		f.tools = append(f.tools, names)
-		f.instructions = append(f.instructions, body.Instructions)
+		var told []string
+		for _, item := range body.Input {
+			if item.Role != "developer" {
+				continue
+			}
+			var text string
+			var parts []struct {
+				Text string `json:"text"`
+			}
+			if json.Unmarshal(item.Content, &text) != nil && json.Unmarshal(item.Content, &parts) == nil {
+				for _, p := range parts {
+					text += p.Text
+				}
+			}
+			told = append(told, text)
+		}
+		f.told = append(f.told, strings.Join(told, "\n"))
 		f.bodies = append(f.bodies, string(raw))
 		callTool, callArgs := f.firstCall, f.firstArgs
 		f.mu.Unlock()
@@ -265,20 +285,19 @@ func TestAgentConverseStreamsTheReplyWhenHomeAssistantAsks(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status = %d, want 200", resp.StatusCode)
 	}
-	lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
-	want := []string{`{"content":"It's sunny and minus three.","type":"item"}`, `{"type":"end"}`}
-	if len(lines) != len(want) {
-		t.Fatalf("lines = %q, want %q", lines, want)
+	var lines []map[string]any
+	for _, l := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+		var m map[string]any
+		if err := json.Unmarshal([]byte(l), &m); err != nil {
+			t.Fatalf("line %q is not JSON: %v", l, err)
+		}
+		lines = append(lines, m)
 	}
-	for i := range want {
-		var got, exp any
-		if err := json.Unmarshal([]byte(lines[i]), &got); err != nil {
-			t.Fatalf("line %d %q is not JSON: %v", i, lines[i], err)
-		}
-		_ = json.Unmarshal([]byte(want[i]), &exp)
-		if fmt.Sprint(got) != fmt.Sprint(exp) {
-			t.Errorf("line %d = %s, want %s", i, lines[i], want[i])
-		}
+	if len(lines) != 2 || lines[0]["type"] != "item" || lines[1]["type"] != "end" {
+		t.Fatalf("lines = %v, want the reply as an item then an end", lines)
+	}
+	if got := spokenText(lines); got != "It's sunny and minus three." {
+		t.Errorf("streamed reply = %q, want the model's reply", got)
 	}
 }
 
@@ -735,6 +754,12 @@ func postConverseWhileWriting(t *testing.T, app *httptest.Server, release chan s
 	return out
 }
 
+// spokenText is what a stream's items say, with runs of whitespace (which
+// speech ignores) collapsed.
+func spokenText(lines []map[string]any) string {
+	return strings.Join(strings.Fields(items(lines)), " ")
+}
+
 // items joins the content of a stream's item lines.
 func items(lines []map[string]any) string {
 	var b strings.Builder
@@ -752,11 +777,49 @@ func TestAgentConverseStreamsTheReplyAsTheModelWritesIt(t *testing.T) {
 
 	lines := postConverseWhileWriting(t, app, release, `{"conversation_id":"c","query":"What's the weather?","device_id":"echo","stream":true}`)
 
-	if got := items(lines); got != "It's sunny and minus three." {
+	if got := spokenText(lines); got != "It's sunny and minus three." {
 		t.Errorf("streamed items = %q, want the whole reply", got)
 	}
 	if end := lines[len(lines)-1]; end["type"] != "end" || end["continue_conversation"] != true {
 		t.Errorf("stream end = %v, want an end that keeps listening", end)
+	}
+}
+
+// Home Assistant waits for more than 60 characters before it starts speaking
+// a streamed reply, so the first piece is made long enough (with spaces,
+// which aren't spoken) for it to start straight away, even when Ziggy says a
+// few words and then uses a tool.
+func TestAgentConverseHasHomeAssistantStartSpeakingOnTheFirstPiece(t *testing.T) {
+	openai, release := writingResponses(t, "Let me check.", " It's sunny.")
+	app := agentApp(t, true, "sk-test", openai.URL)
+
+	lines := postConverseWhileWriting(t, app, release, `{"conversation_id":"c","query":"What's the weather?","device_id":"echo","stream":true}`)
+
+	first := fmt.Sprint(lines[0]["content"])
+	if len(first) <= 60 || strings.TrimSpace(first) != "Let me check." {
+		t.Errorf("first item = %q (%d characters), want \"Let me check.\" made longer than 60 characters", first, len(first))
+	}
+	if got := spokenText(lines); got != "Let me check. It's sunny." {
+		t.Errorf("streamed reply = %q, want what the model said", got)
+	}
+	if second := fmt.Sprint(lines[1]["content"]); second != " It's sunny." {
+		t.Errorf("second item = %q, want it sent as written", second)
+	}
+	if _, snap := getAgent(t, app); snap.Reply != "Let me check. It's sunny." {
+		t.Errorf("display shows %q, want the reply without padding", snap.Reply)
+	}
+}
+
+// The model writes in pieces that can end mid-word, so padding the first
+// piece mustn't split a word apart.
+func TestAgentConverseDoesntSplitAWordToStartSpeaking(t *testing.T) {
+	openai, release := writingResponses(t, "It's Tues", "day tomorrow.")
+	app := agentApp(t, true, "sk-test", openai.URL)
+
+	lines := postConverseWhileWriting(t, app, release, `{"conversation_id":"c","query":"What day is it tomorrow?","device_id":"echo","stream":true}`)
+
+	if got := spokenText(lines); got != "It's Tuesday tomorrow." {
+		t.Errorf("streamed reply = %q, want the words whole", got)
 	}
 }
 
@@ -773,7 +836,7 @@ func TestAgentConverseApologisesAfterTextAlreadyStreamedWhenTheModelFails(t *tes
 	}
 	got := items(lines)
 	apology := fmt.Sprint(lines[len(lines)-2]["content"])
-	if !strings.HasPrefix(got, "Let me check ") || !strings.Contains(apology, "Sorry") || strings.Contains(got, "secret upstream detail") {
+	if !strings.HasPrefix(strings.TrimLeft(got, " "), "Let me check ") || !strings.Contains(apology, "Sorry") || strings.Contains(got, "secret upstream detail") {
 		t.Errorf("streamed items = %q, want the text so far then a spoken apology as its own item", got)
 	}
 	if end := lines[len(lines)-1]; end["type"] != "end" || end["continue_conversation"] != nil {

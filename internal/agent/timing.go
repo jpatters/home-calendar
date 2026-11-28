@@ -5,10 +5,12 @@ import (
 	"log"
 	"strings"
 	"time"
+
+	"github.com/openai/openai-go/v3/responses"
 )
 
 // turnTiming logs where a turn's time went: each model call (with when its
-// first text arrived) and each tool.
+// first text arrived and how much was cached) and each tool.
 type turnTiming struct {
 	start time.Time
 	steps []string
@@ -31,10 +33,19 @@ func (m *modelTiming) wrote() {
 	}
 }
 
-func (m *modelTiming) done() {
-	step := "model " + seconds(time.Since(m.start))
+// done records the call, with how much of its input came from the prompt
+// cache when resp reports it.
+func (m *modelTiming) done(resp *responses.Response) {
+	var notes []string
 	if m.firstAt > 0 {
-		step += " (text at " + seconds(m.firstAt) + ")"
+		notes = append(notes, "text at "+seconds(m.firstAt))
+	}
+	if resp != nil && resp.Usage.InputTokens > 0 {
+		notes = append(notes, fmt.Sprintf("%d of %d cached", resp.Usage.InputTokensDetails.CachedTokens, resp.Usage.InputTokens))
+	}
+	step := "model " + seconds(time.Since(m.start))
+	if len(notes) > 0 {
+		step += " (" + strings.Join(notes, ", ") + ")"
 	}
 	m.t.steps = append(m.t.steps, step)
 }
