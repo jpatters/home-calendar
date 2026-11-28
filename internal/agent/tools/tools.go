@@ -100,5 +100,22 @@ func All(d Deps) []agent.Tool {
 	if d.Lists != nil {
 		all = append(all, getLists(d), addToList(d), checkOff(d))
 	}
-	return all
+	return append(all, RunCode(lookups(all), runCodeTimeout))
+}
+
+// readOnly names the tools that only look things up, the ones code run by
+// run_code may call.
+var readOnly = map[string]bool{
+	"list_events": true, "get_scores": true, "get_weather": true, "get_hot_tub": true,
+	"get_pool": true, "list_devices": true, "get_lists": true,
+}
+
+func lookups(all []agent.Tool) []agent.Tool {
+	var out []agent.Tool
+	for _, t := range all {
+		if readOnly[t.Name()] {
+			out = append(out, t)
+		}
+	}
+	return out
 }

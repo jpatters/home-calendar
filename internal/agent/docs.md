@@ -5,7 +5,7 @@ Path: @/internal/agent
 ### Overview
 
 - Runs Ziggy, the dashboard's personal assistant, as a tool-calling loop on the OpenAI Responses API (`github.com/openai/openai-go/v3`). One call to `Agent.Converse(ctx, conversationID, text, onText)` is one spoken turn: it returns a reply that can always be spoken aloud, plus an error when that reply is an apology rather than an answer. The optional `onText` callback receives the answer piece by piece as the model writes it, so callers can start speaking before the turn finishes.
-- The `tools` subpackage (@/internal/agent/tools) holds the functions the model can call: reading the calendar, creating/changing/deleting Google Calendar events, sports scores, weather, reading/setting the hot tub and pool targets, memories, Home Assistant devices, and the household's shared Apple Reminders lists.
+- The `tools` subpackage (@/internal/agent/tools) holds the functions the model can call: reading the calendar, creating/changing/deleting Google Calendar events, sports scores, weather, reading/setting the hot tub and pool targets, memories, Home Assistant devices, and the household's shared Apple Reminders lists, plus `run_code`, which runs model-written JavaScript that can call the read-only lookups so one model round can combine several of them.
 - The agent publishes a small state machine (`types.AgentSnapshot`: idle / thinking / talking / error, with what was heard and the reply) that drives the on-screen character in @/web/src/display/agent.
 
 ### How it fits into the larger codebase
@@ -25,6 +25,7 @@ Path: @/internal/agent
                       --> hottub.Fetcher.SetTarget, pool.Fetcher.SetTarget (writes)
                       --> internal/gcal Client (create / find / update / delete)
                       --> internal/homeassistant Client, internal/reminders Client (Mac)
+                      --> run_code: sandbox child process (goja) --asks--> read-only lookups above
         |
  OnState(snapshot) --> server Hub.Broadcast("agent" frame) --> display character
 ```
@@ -84,6 +85,38 @@ Path: @/internal/agent
 | `list_devices` / `control_device` | `homeassistant.Client` | See above; nil until Home Assistant is connected. |
 | `get_lists` / `add_to_list` / `check_off` | `reminders.Client` | See above; only offered when Reminders is connected. |
 
+- **`run_code` (`run_code.go`)**: an ordinary function tool taking `{code}`, the body of an async JavaScript function, run in an embedded [goja](https://github.com/dop251/goja) interpreter (pure Go, no external runtime). It lets the model answer questions that combine or sift several lookups ("the next practice this month", "which lights are on") in one model round instead of one round per lookup. The interpreter runs in a **separate, short-lived sandbox process** so that code exhausting memory, even inside one uninterruptible built-in call such as `new Array(2**31).fill(0)`, cannot take down the server. Tool data reaching the model (third-party calendar feeds, device names, list items) can carry prompt injection, so code is treated as untrusted.
+
+```
+server (runCode)                                   sandbox child (same binary)
+  exec os.Executable(), env = {HOME_CALENDAR_RUN_CODE_SANDBOX=1}
+  -- job {code, lookups:[names], timeout_ms} -->   ServeSandboxIfAsked -> serveSandbox
+                                                   fresh goja.Runtime, one global per lookup name
+                                   <-- {lookup, args}   (code called a lookup)
+  agent.Tool.Call(ctx, args)  (real lookup, here)
+  -- {result} | {error} -->                         JSON.parse(result) -> JS value / throw
+                                   <-- {done, json} | {done, error}
+  kill child, Wait, map failure to an error for the model
+```
+
+  - **Process split**: the child is the server's own binary (`os.Executable`) started with an environment reduced to just `HOME_CALENDAR_RUN_CODE_SANDBOX=1`. Messages are JSON lines over the child's stdin/stdout. The child only holds the interpreter; lookups, their clients and credentials stay in the server, which runs each requested lookup with the run's context and answers. The child's stderr is kept (first 4 KiB) only to recognise an out-of-memory fatal.
+  - **Invariant: every binary that runs `run_code` must call `tools.ServeSandboxIfAsked()` first thing**. @/cmd/server/main.go does so at the top of `main`, and the tools package's test binary does so in `TestMain` (`main_test.go`). Without it the child would start as the full program instead of a sandbox (a test binary would rerun its whole suite, each copy starting more). This is enforced: `ServeSandboxIfAsked` returning sets `sandboxReady`, and `run_code` refuses to start a child ("run_code isn't available here") in a program that never called it, or inside the sandbox itself. `ServeSandboxIfAsked` returns at once unless the env var is `1`; otherwise it notes on stderr that it is serving as the sandbox, runs one job and `os.Exit`s.
+  - **What code can call**: `All` always appends `run_code` last and builds it from `lookups(all)`, the tools already in the list whose names are in `readOnly` in `tools.go` (`list_events`, `get_scores`, `get_weather`, `get_hot_tub`, `get_pool`, `list_devices`, `get_lists`). So a lookup that `All` omitted (e.g. `get_lists` without Reminders) is absent from code too, and nothing that changes calendars, temperatures, devices, lists or memories is reachable from code. The server also only answers lookups by names it was given. The interpreter has no network, files, timers or console beyond the language itself.
+  - **Lookup functions (`lookupFunc`, in the child)**: each takes an optional arguments object (`undefined`/`null` becomes `{}`), JSON-encodes it, asks the server, and parses the reply with the interpreter's own `JSON.parse`, so code gets ordinary mutable JS arrays/objects exactly matching the tool's JSON. Lookups are synchronous; `await` on them is optional. A lookup error is thrown as a JS error the code can `try/catch`.
+  - **Result handling (`codeWrapper`)**: the code is wrapped as an async function whose settlement is turned, inside the interpreter, into a record of plain strings: `{ok, json}` from `JSON.stringify` of the return value (`undefined` or a non-data value like a function gives `null`), or `{ok:false, error}` from the thrown value's message. A thrown value whose message cannot be produced (e.g. `Object.create(null)`, a `toString` that throws) becomes "the code threw a value that can't be described". Any Go panic inside the interpreter is recovered and reported as the code's failure. The server checks the final JSON is valid and within `maxCodeResult`.
+  - **Limits**:
+
+| Limit | Enforced by | Outcome for the model |
+|---|---|---|
+| `runCodeTimeout` (5 s), lookups included | child: `time.AfterFunc` -> `vm.Interrupt`; server: kills the child at limit + 1 s as a backstop | "the code ran too long" |
+| `sandboxMemory` (256 MB, a soft target: polled, so a fast allocation overshoots to roughly 400 MB) | child: `debug.SetMemoryLimit`, `debug.SetMaxStack(64 MB)`, and `watchMemory` polling `HeapAlloc + StackInuse` every 10 ms and exiting with code `exitTooMuchMemory` (3) | server maps exit code 3, a Go "out of memory"/"stack overflow" fatal on stderr, or a SIGKILL it didn't send (the system's OOM killer, when the child was already gone) to "the code used too much memory" |
+| `maxCodeLookups` (20) per run | server counts requests | the 21st ends the run: "the code made too many lookups" |
+| `maxLookupArgs` (4 KiB) | child, before asking | the lookup throws "arguments are too large" in the code |
+| `maxCodeResult` (16 KiB) | server; the child writes JSON without HTML escaping and lines are capped at `maxSandboxLine` (6x the result limit, every character escaped), so an over-long line is the same error | "the result is too large ... return less" |
+
+  - **Other failures**: syntax errors, uncaught throws, a promise that never settles, invalid JSON output, a cancelled turn ("the code was stopped"), or a child that dies or talks nonsense ("the code crashed") all come back as tool errors, which `Registry.call` turns into `"error: ..."` text for the model to explain. The server kills the child as soon as it has the answer or the conversation with it fails, then waits for it.
+  - **Cost**: each call is a fresh process and a fresh `goja.Runtime` (no state carries between calls), roughly 10-15 ms of process start on top of the code.
+  - **Description (`runCodeDescription`)**: lists every available lookup with its own description and JSON argument schema, so the model writes calls with the same arguments it would use calling the tool directly.
 - **Time arguments (`times.go`)**: `parseTime` accepts RFC3339 (instant kept, re-expressed in the local zone), local `YYYY-MM-DDTHH:MM`, or `YYYY-MM-DD` (local midnight, flagged `dateOnly`). `parseEnd` turns a date-only end into the following midnight, so a date end means "through that whole day". The instructions steer the model to the local forms so it does not have to compute offsets.
 - **All-day convention toward the model**: event views (`calendars.go` `viewEvent`) show all-day `end` as the last day *inclusive*, and the write tools accept an inclusive last day and add one day before calling Google (whose all-day end is exclusive). `create_event` with `all_day` and no end makes a single-day event; a timed event with no end is rejected with a message telling the model to ask for the duration.
 - **Device tools** check the widget's `Enabled` flag in config (and that the control is non-nil) before reading or writing, returning a plain-language "isn't set up" error otherwise. Set-target calls go through the same fetcher `SetTarget` used by the HTTP endpoints, so a voice change is validated against the device limits and broadcast to every display like a tap on the modal.
@@ -97,6 +130,8 @@ Path: @/internal/agent
 - `Registry.call` matches tools by exact name; a hallucinated tool name produces an error string for the model, not a Go error.
 - `findCalendar` lists the configured calendar names in its error, so the model can correct a misheard name on its next round. `googleCalendar` rejects calendars whose URL is not a Google iCal URL as unchangeable.
 - If a turn fails after text was already streamed, `onText` has received partial text that is not followed by the apology; `Converse` still returns the apology and publishes `error`. Callers that stream (@/internal/server/agent.go) append the apology themselves.
-- Tests point the SDK at an `httptest` server (serving SSE streams) via `Options.BaseURL` and inject `Token`/`Now`/`Location`; tool tests use fakes for the `Deps` interfaces.
+- Lookups made inside `run_code` are invisible to the agent's state: the snapshot's `Tool` is `run_code`, not the inner lookup's name, so a weather lookup from code does not send Ziggy to the window on the display (@/web/src/display/agent keys on `get_weather`). The timing log likewise shows one `run_code` tool call.
+- Tests point the SDK at an `httptest` server (serving SSE streams) via `Options.BaseURL` and inject `Token`/`Now`/`Location`; tool tests use fakes for the `Deps` interfaces. `run_code` tests start the tools test binary itself as the sandbox (hence its `TestMain`), so they exercise the real process split.
+- `run_code` holds up its turn for as long as a lookup ignores its context: every lookup in `readOnly` must honour ctx cancellation (today's all do). Concurrent turns each start their own sandbox (a few hundred MB at worst); there is no cap on simultaneous runs.
 
 Created and maintained by Nori.
