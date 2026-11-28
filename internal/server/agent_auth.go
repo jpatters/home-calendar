@@ -13,6 +13,7 @@ import (
 
 	"github.com/jpatters/home-calendar/internal/gcal"
 	"github.com/jpatters/home-calendar/internal/homeassistant"
+	"github.com/jpatters/home-calendar/internal/reminders"
 	"github.com/jpatters/home-calendar/internal/secrets"
 )
 
@@ -25,6 +26,8 @@ type AuthStatus struct {
 	Google  GoogleStatus  `json:"google"`
 	// HomeAssistant shows the instance URL but never the token.
 	HomeAssistant HomeAssistantStatus `json:"homeAssistant"`
+	// Reminders shows the Mac's Reminders service URL but never the token.
+	Reminders HomeAssistantStatus `json:"reminders"`
 	// Warning is set only on a sign-out whose remote revocation could not
 	// be confirmed.
 	Warning string `json:"warning,omitempty"`
@@ -40,6 +43,8 @@ type SecretStatus struct {
 	FromEnv bool `json:"fromEnv"`
 }
 
+// HomeAssistantStatus is a connection to a household service: whether it is
+// set, by whom, and its address.
 type HomeAssistantStatus struct {
 	Set     bool   `json:"set"`
 	FromEnv bool   `json:"fromEnv"`
@@ -69,6 +74,9 @@ func (s *Server) authStatus() AuthStatus {
 	}
 	if ha := s.secrets.HomeAssistant(); ha.Token != "" {
 		st.HomeAssistant = HomeAssistantStatus{Set: true, FromEnv: ha.FromEnv, URL: ha.URL}
+	}
+	if rem := s.secrets.Reminders(); rem.Token != "" {
+		st.Reminders = HomeAssistantStatus{Set: true, FromEnv: rem.FromEnv, URL: rem.URL}
 	}
 	switch {
 	case cg.SignedIn:
@@ -214,14 +222,11 @@ func (s *Server) handlePutHomeAssistant(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	token := strings.TrimSpace(body.Token)
-	u, err := url.Parse(strings.TrimSpace(body.URL))
-	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil {
+	base, ok := serviceAddress(body.URL)
+	if !ok {
 		writeError(w, http.StatusBadRequest, "That isn't a web address like http://homeassistant.local:8123.")
 		return
 	}
-	// Only the scheme and host matter (an address copied from a dashboard
-	// page has a path), and the address is shown back unauthenticated.
-	base := u.Scheme + "://" + u.Host
 	if token == "" {
 		writeError(w, http.StatusBadRequest, "Paste the Home Assistant token.")
 		return
@@ -237,4 +242,64 @@ func (s *Server) handlePutHomeAssistant(w http.ResponseWriter, r *http.Request) 
 
 func (s *Server) handleDeleteHomeAssistant(w http.ResponseWriter, r *http.Request) {
 	s.credentialChanged(w, s.secrets.ClearHomeAssistant(), secrets.EnvHomeAssistantToken)
+}
+
+// serviceAddress reduces an address to scheme://host[:port]: a path (as on an
+// address copied from a dashboard page) doesn't matter, and the address is
+// shown back unauthenticated, so one carrying a password is refused.
+func serviceAddress(raw string) (string, bool) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil {
+		return "", false
+	}
+	return u.Scheme + "://" + u.Host, true
+}
+
+func (s *Server) handlePutReminders(w http.ResponseWriter, r *http.Request) {
+	if s.secrets.Reminders().FromEnv {
+		s.credentialChanged(w, secrets.ErrFromEnv, secrets.EnvRemindersToken)
+		return
+	}
+	var body struct {
+		URL   string `json:"url"`
+		Token string `json:"token"`
+	}
+	if !decodeAuthBody(w, r, &body) {
+		return
+	}
+	token := strings.TrimSpace(body.Token)
+	base, ok := serviceAddress(body.URL)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "That isn't a web address like http://mac-mini.local:8787.")
+		return
+	}
+	if token == "" {
+		writeError(w, http.StatusBadRequest, "Paste the token the Reminders service was started with.")
+		return
+	}
+	if _, err := reminders.New(base, token).Lists(r.Context()); err != nil {
+		writeError(w, http.StatusBadRequest, sentence(err.Error()))
+		return
+	}
+	s.credentialChanged(w, s.secrets.SetReminders(base, token), secrets.EnvRemindersToken)
+}
+
+func (s *Server) handleDeleteReminders(w http.ResponseWriter, r *http.Request) {
+	s.credentialChanged(w, s.secrets.ClearReminders(), secrets.EnvRemindersToken)
+}
+
+// handleGetReminderLists lists the Mac's Reminders lists, for choosing which
+// ones Ziggy may use.
+func (s *Server) handleGetReminderLists(w http.ResponseWriter, r *http.Request) {
+	rem := s.secrets.Reminders()
+	if rem.URL == "" || rem.Token == "" {
+		writeError(w, http.StatusConflict, "Reminders isn't connected.")
+		return
+	}
+	lists, err := reminders.New(rem.URL, rem.Token).Lists(r.Context())
+	if err != nil {
+		writeError(w, http.StatusBadGateway, sentence(err.Error()))
+		return
+	}
+	writeJSON(w, http.StatusOK, lists)
 }

@@ -83,6 +83,9 @@ type Agent struct {
 	// VoiceDelayMs is how long the display waits before Ziggy starts talking
 	// on a spoken turn, so the animation lines up with the voice device.
 	VoiceDelayMs int `json:"voiceDelayMs"`
+	// ReminderLists are the ids of the Apple Reminders lists Ziggy may read
+	// and change.
+	ReminderLists []string `json:"reminderLists"`
 }
 
 // HotTub configures the Gecko in.touch2 hot tub widget. Host is the module's

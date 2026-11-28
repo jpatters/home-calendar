@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.home-calendar.reminders-bridge</string>
+	<key>ProgramArguments</key>
+	<array>
+		<!-- Replace YOU with your macOS user name. -->
+		<string>/Users/YOU/bin/reminders-bridge</string>
+		<string>-addr</string>
+		<string>:8787</string>
+	</array>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<!-- The same token you paste into the calendar's admin page. -->
+		<key>REMINDERS_TOKEN</key>
+		<string>PASTE-THE-TOKEN-HERE</string>
+	</dict>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<key>StandardOutPath</key>
+	<string>/tmp/reminders-bridge.log</string>
+	<key>StandardErrorPath</key>
+	<string>/tmp/reminders-bridge.log</string>
+</dict>
+</plist>

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/jpatters/home-calendar/internal/homeassistant"
+	"github.com/jpatters/home-calendar/internal/reminders"
 	"log"
 	"net/http"
 	"strings"
@@ -66,6 +67,9 @@ func (s *Server) refreshAgent() {
 	}
 	if ha := s.secrets.HomeAssistant(); ha.URL != "" && ha.Token != "" {
 		deps.Home = homeassistant.New(ha.URL, ha.Token)
+	}
+	if rem := s.secrets.Reminders(); rem.URL != "" && rem.Token != "" {
+		deps.Lists = reminders.New(rem.URL, rem.Token)
 	}
 	s.agent.SetCapabilities(agent.Capabilities{
 		Ready:            s.chatgpt.Status().SignedIn || s.secrets.OpenAIKey().Value != "",

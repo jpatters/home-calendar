@@ -1,9 +1,12 @@
 package config
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/jpatters/home-calendar/internal/types"
@@ -35,7 +38,7 @@ func TestReplaceRoundTripsConfig(t *testing.T) {
 		Hockey:  types.Hockey{Enabled: true, TeamAbbr: "TOR", TeamName: "Toronto Maple Leafs"},
 		Pool:    types.Pool{DeviceURL: "http://pool.example"},
 		HotTub:  types.HotTub{Enabled: true, Host: "192.168.1.50"},
-		Agent:   types.Agent{Model: "gpt-6-luna", Effort: "none", QuietStart: "23:00", QuietEnd: "06:00"},
+		Agent:   types.Agent{Model: "gpt-6-luna", Effort: "none", QuietStart: "23:00", QuietEnd: "06:00", ReminderLists: []string{"groc"}},
 		Display: types.Display{
 			DefaultView:            "day",
 			CalendarRefreshSeconds: 120,
@@ -406,6 +409,7 @@ func TestAgentIsDisabledWithDefaultsOnConfigWrittenBeforeAgentExisted(t *testing
 		TextInputEnabled: false,
 		QuietStart:       "22:00",
 		QuietEnd:         "07:00",
+		ReminderLists:    []string{},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("agent defaults:\n got=%+v\nwant=%+v", got, want)
@@ -423,6 +427,7 @@ func TestAgentSettingsRoundTrip(t *testing.T) {
 		QuietStart:       "21:30",
 		QuietEnd:         "06:15",
 		VoiceDelayMs:     1500,
+		ReminderLists:    []string{"groc"},
 	}
 	saved, err := s.Replace(in)
 	if err != nil {
@@ -465,5 +470,29 @@ func TestAgentNormalizeRepairsInvalidValues(t *testing.T) {
 	a := saved.Agent
 	if a.Model != "gpt-6.1-terra" || a.Effort != "low" || a.QuietStart != "22:00" || a.QuietEnd != "07:00" {
 		t.Errorf("normalized agent=%+v", a)
+	}
+}
+
+func TestAgentReminderListsAreAnEmptyListUntilChosen(t *testing.T) {
+	s := openSeeded(t, `{"agent":{"enabled":true}}`)
+	raw, err := json.Marshal(s.Get().Agent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"reminderLists":[]`) {
+		t.Fatalf("agent = %s, want reminderLists to be []", raw)
+	}
+}
+
+func TestAgentReminderListsKeepTheChosenListsOnce(t *testing.T) {
+	s := openSeeded(t, `{}`)
+	in := s.Get()
+	in.Agent.ReminderLists = []string{"groc", " ", "groc", "costco"}
+	saved, err := s.Replace(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := saved.Agent.ReminderLists; !slices.Equal(got, []string{"groc", "costco"}) {
+		t.Fatalf("lists = %v, want [groc costco]", got)
 	}
 }

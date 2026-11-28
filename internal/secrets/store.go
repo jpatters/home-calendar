@@ -26,6 +26,10 @@ const (
 	// non-empty, override the stored Home Assistant connection.
 	EnvHomeAssistantURL   = "HOME_ASSISTANT_URL"
 	EnvHomeAssistantToken = "HOME_ASSISTANT_TOKEN"
+	// EnvRemindersURL and EnvRemindersToken, when the token is non-empty,
+	// override the stored Reminders service connection.
+	EnvRemindersURL   = "REMINDERS_URL"
+	EnvRemindersToken = "REMINDERS_TOKEN"
 )
 
 // ErrFromEnv reports an attempt to change a value that an environment
@@ -68,10 +72,19 @@ type HomeAssistant struct {
 	FromEnv bool   `json:"-"`
 }
 
+// Reminders is the connection to the Reminders service on the household
+// Mac: its base URL and the token it was started with.
+type Reminders struct {
+	URL     string `json:"url,omitempty"`
+	Token   string `json:"token,omitempty"`
+	FromEnv bool   `json:"-"`
+}
+
 type fileData struct {
 	OpenAIKey            string        `json:"openaiApiKey,omitempty"`
 	GoogleServiceAccount string        `json:"googleServiceAccount,omitempty"`
 	HomeAssistant        HomeAssistant `json:"homeAssistant,omitzero"`
+	Reminders            Reminders     `json:"reminders,omitzero"`
 	ChatGPT              ChatGPT       `json:"chatgpt"`
 }
 
@@ -81,6 +94,7 @@ type Store struct {
 	envKey    string
 	envGoogle string
 	envHA     HomeAssistant
+	envRem    Reminders
 	mu        sync.Mutex
 	data      fileData
 }
@@ -96,6 +110,9 @@ func Open(path string) (*Store, error) {
 	}
 	if tok := os.Getenv(EnvHomeAssistantToken); tok != "" {
 		s.envHA = HomeAssistant{URL: os.Getenv(EnvHomeAssistantURL), Token: tok, FromEnv: true}
+	}
+	if tok := os.Getenv(EnvRemindersToken); tok != "" {
+		s.envRem = Reminders{URL: os.Getenv(EnvRemindersURL), Token: tok, FromEnv: true}
 	}
 	raw, err := os.ReadFile(path)
 	switch {
@@ -173,6 +190,29 @@ func (s *Store) ClearHomeAssistant() error {
 		return ErrFromEnv
 	}
 	return s.update(func(d *fileData) { d.HomeAssistant = HomeAssistant{} })
+}
+
+func (s *Store) Reminders() Reminders {
+	if s.envRem.FromEnv {
+		return s.envRem
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.data.Reminders
+}
+
+func (s *Store) SetReminders(url, token string) error {
+	if s.envRem.FromEnv {
+		return ErrFromEnv
+	}
+	return s.update(func(d *fileData) { d.Reminders = Reminders{URL: url, Token: token} })
+}
+
+func (s *Store) ClearReminders() error {
+	if s.envRem.FromEnv {
+		return ErrFromEnv
+	}
+	return s.update(func(d *fileData) { d.Reminders = Reminders{} })
 }
 
 func (s *Store) ChatGPT() ChatGPT {

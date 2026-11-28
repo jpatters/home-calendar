@@ -7,6 +7,7 @@ import type {
   HotTubSnapshot,
   Memory,
   PoolSnapshot,
+  ReminderList,
   TideStation,
 } from "./types";
 
@@ -146,6 +147,18 @@ export function putAgentHomeAssistant(url: string, token: string): Promise<Agent
 
 export function clearAgentHomeAssistant(): Promise<AgentAuth> {
   return agentAuthRequest("DELETE", "/home-assistant");
+}
+
+export function putAgentReminders(url: string, token: string): Promise<AgentAuth> {
+  return agentAuthRequest("PUT", "/reminders", { url, token });
+}
+
+export function clearAgentReminders(): Promise<AgentAuth> {
+  return agentAuthRequest("DELETE", "/reminders");
+}
+
+export function getReminderLists(): Promise<ReminderList[]> {
+  return agentRequest("GET", "/reminders/lists");
 }
 
 export async function geocode(query: string, signal?: AbortSignal): Promise<GeoResult[]> {

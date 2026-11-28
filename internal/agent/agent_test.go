@@ -1449,3 +1449,23 @@ func TestConversationKeepsOnlyTheTenMostRecentTurns(t *testing.T) {
 		t.Errorf("history starts with %v, want it to start at turn 3", last)
 	}
 }
+
+func TestInstructionsMentionSharedListsOnlyWhenTheListToolsAreThere(t *testing.T) {
+	for _, tc := range []struct {
+		tools []agent.Tool
+		want  bool
+	}{
+		{nil, false},
+		{[]agent.Tool{&recordingTool{name: "get_lists"}}, true},
+	} {
+		fake := newFakeOpenAI(t, text("resp_1", "ok"))
+		a, _ := newAgent(t, fake, nil, tc.tools...)
+
+		converse(t, a, "conv-1", "what's on the grocery list")
+
+		instructions, _ := request(t, fake, 0)["instructions"].(string)
+		if got := strings.Contains(instructions, "Reminders lists"); got != tc.want {
+			t.Errorf("with tools %v, mentions lists = %v, want %v", tc.tools, got, tc.want)
+		}
+	}
+}
