@@ -598,3 +598,69 @@ func TestGetAgentReflectsLatestConversationState(t *testing.T) {
 		t.Errorf("agent = %+v, want talking with the last exchange", snap)
 	}
 }
+
+// postConverseLines posts a streaming converse request and returns each
+// NDJSON line decoded.
+func postConverseLines(t *testing.T, app *httptest.Server, body string) []map[string]any {
+	t.Helper()
+	resp, err := http.Post(app.URL+"/api/agent/converse", "application/json", bytes.NewBufferString(body))
+	if err != nil {
+		t.Fatalf("POST: %v", err)
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	var out []map[string]any
+	for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+		var m map[string]any
+		if err := json.Unmarshal([]byte(line), &m); err != nil {
+			t.Fatalf("line %q is not JSON: %v", line, err)
+		}
+		out = append(out, m)
+	}
+	return out
+}
+
+func TestSpokenRepliesAskTheVoiceDeviceToKeepListening(t *testing.T) {
+	openai, _ := fakeResponsesAPI(t, "The kitchen lights are off.")
+	app := agentApp(t, true, "sk-test", openai.URL)
+
+	_, body := postConverse(t, app, `{"conversation_id":"c","query":"turn off the kitchen lights","device_id":"echo"}`)
+	if body["continue_conversation"] != true {
+		t.Errorf("JSON reply = %v, want continue_conversation true", body)
+	}
+
+	lines := postConverseLines(t, app, `{"conversation_id":"c2","query":"turn off the kitchen lights","device_id":"echo","stream":true}`)
+	if end := lines[len(lines)-1]; end["type"] != "end" || end["continue_conversation"] != true {
+		t.Errorf("stream end = %v, want continue_conversation true", end)
+	}
+}
+
+func TestTypedRepliesDontKeepTheMicOpen(t *testing.T) {
+	openai, _ := fakeResponsesAPI(t, "The kitchen lights are off.")
+	app := agentApp(t, true, "sk-test", openai.URL)
+	if _, body := postConverse(t, app, `{"conversation_id":"c","query":"turn off the kitchen lights"}`); body["continue_conversation"] != nil {
+		t.Errorf("typed reply = %v, want no continue_conversation", body)
+	}
+}
+
+// An apology (no credential, signed out, usage limit, model failure) won't
+// be helped by a follow-up, so the voice device stops listening.
+func TestSpokenApologiesDontKeepTheMicOpen(t *testing.T) {
+	openai, _ := fakeResponsesAPI(t, "unused")
+	app := agentApp(t, true, "", openai.URL)
+
+	_, body := postConverse(t, app, `{"conversation_id":"c","query":"hello","device_id":"echo"}`)
+
+	if body["output"] == "" || body["continue_conversation"] != nil {
+		t.Errorf("apology = %v, want it spoken without continue_conversation", body)
+	}
+}
+
+func TestTheAgentOffRefusalDoesntKeepTheMicOpen(t *testing.T) {
+	openai, _ := fakeResponsesAPI(t, "unused")
+	off := agentApp(t, false, "sk-test", openai.URL)
+	lines := postConverseLines(t, off, `{"conversation_id":"c","query":"hello","device_id":"echo","stream":true}`)
+	if end := lines[len(lines)-1]; end["continue_conversation"] != nil {
+		t.Errorf("refusal end = %v, want no continue_conversation", end)
+	}
+}

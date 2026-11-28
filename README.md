@@ -358,7 +358,13 @@ otherwise), and the fresh reading is broadcast as a `pool` frame.
 and answers `200 {"output": "..."}` with the text to speak. With
 `"stream": true` (Webhook Conversation's response streaming) it answers
 newline-delimited JSON instead: `{"type": "item", "content": "..."}` with the
-whole reply, then `{"type": "end"}`. It answers `200`
+whole reply, then `{"type": "end"}`. When the request comes from a voice
+device (it carries a `device_id`), the reply also carries
+`"continue_conversation": true` (on the end line when streaming), so the
+device keeps listening for a follow-up without the wake word; this needs the
+patched Webhook Conversation below. Apologies don't keep it listening. It
+stops on its own when nobody speaks, but a nearby TV or conversation can be
+heard as a follow-up. It answers `200`
 even when the assistant is disabled, isn't connected, or fails — the `output`
 then explains the problem — because Home Assistant speaks nothing on an error
 status. Only a missing or blank `query` gets `400`. Follow-ups within five
@@ -488,8 +494,11 @@ key" or "Not connected").
 6. **Home Assistant (voice).**
    - Install the **Webhook Conversation** integration via HACS (needs Home
      Assistant 2026.4 or newer): HACS → ⋮ → **Custom repositories**, add
-     `https://github.com/eulemitkeule/webhook-conversation` as an
-     **Integration**, install it and restart Home Assistant.
+     `https://github.com/jpatters/webhook-conversation` as an
+     **Integration**, install it (1.13.0 or newer) and restart Home
+     Assistant. This fork of `eulemitkeule/webhook-conversation` lets Ziggy
+     keep the voice device listening for a follow-up after every reply; with
+     the original, it only keeps listening after a question.
    - **Settings → Devices & services → Add integration → Webhook
      Conversation**, then on its page **Add Entry → Conversation Agent** with
      **Webhook URL** `http://<host>:8080/api/agent/converse` (the host port
