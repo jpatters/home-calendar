@@ -84,6 +84,13 @@ func (f *fakeOpenAI) serve(w http.ResponseWriter, r *http.Request) {
 	if err := json.Unmarshal(raw, &body); err != nil {
 		f.t.Errorf("request is not JSON: %v: %s", err, raw)
 	}
+	if strings.Contains(string(raw), `"prompt_cache_breakpoint"`) {
+		// As the live API answers for gpt-6.1-terra.
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = io.WriteString(w, `{"error":{"code":"invalid_parameter","message":"prompt_cache_breakpoint is not supported on this model","param":"prompt_cache_breakpoint","type":"invalid_request_error"}}`)
+		return
+	}
 	f.mu.Lock()
 	f.reqs = append(f.reqs, body)
 	f.auths = append(f.auths, r.Header.Get("Authorization"))
@@ -970,8 +977,8 @@ func TestInstructionsIncludeLocalDateWeekdayAndZone(t *testing.T) {
 
 // Prompt caching reuses a request's prefix only when it is identical, so
 // what Ziggy is always told opens every request, unchanged as the minutes
-// pass, and marked as a point to cache up to.
-func TestEveryRequestOpensWithTheSameCacheableInstructionsWhateverTheTime(t *testing.T) {
+// pass.
+func TestEveryRequestOpensWithTheSameInstructionsWhateverTheTime(t *testing.T) {
 	fake := newFakeOpenAI(t, text("resp_1", "ok"), text("resp_2", "ok"))
 	a, clk := newAgent(t, fake, nil)
 
@@ -986,16 +993,6 @@ func TestEveryRequestOpensWithTheSameCacheableInstructionsWhateverTheTime(t *tes
 	opening := first[0]
 	if opening["role"] != "developer" || !strings.Contains(contentText(opening["content"]), "Ziggy") {
 		t.Errorf("request opens with %s, want Ziggy's instructions as a developer message", asJSON(opening))
-	}
-	marked := false
-	parts, _ := opening["content"].([]any)
-	for _, raw := range parts {
-		part, _ := raw.(map[string]any)
-		bp, _ := part["prompt_cache_breakpoint"].(map[string]any)
-		marked = marked || (part["type"] == "input_text" && bp["mode"] == "explicit")
-	}
-	if !marked {
-		t.Errorf("opening instructions %s aren't marked as a cache breakpoint", asJSON(opening))
 	}
 	for i, req := range fake.requests() {
 		if v, ok := req["instructions"]; ok {
@@ -1444,8 +1441,8 @@ func TestConverseReportsModelFailureAsErrorState(t *testing.T) {
 
 	reply, err := a.Converse(context.Background(), "conv-1", "hi", nil)
 
-	if err == nil {
-		t.Errorf("err = nil, want the API failure")
+	if err == nil || !strings.Contains(err.Error(), "bad model") {
+		t.Errorf("err = %v, want the API failure with OpenAI's explanation", err)
 	}
 	if strings.TrimSpace(reply) == "" {
 		t.Errorf("reply is empty, want a spoken apology")

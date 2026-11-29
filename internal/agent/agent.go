@@ -308,7 +308,7 @@ const listsGuidance = "\nThe household's shared Apple Reminders lists, like the 
 //
 // Requests are laid out for OpenAI's prompt cache, which reuses only an
 // identical prefix: the instructions that change only with config and
-// memories open every request (marked as a prefix to cache), then the
+// memories open every request, then the
 // conversation so far, then this turn, which starts with the time, so each
 // request only adds to the one before it.
 func (a *Agent) run(ctx context.Context, caps Capabilities, conversationID, text string, sp *speech) (string, error) {
@@ -319,7 +319,7 @@ func (a *Agent) run(ctx context.Context, caps Capabilities, conversationID, text
 		Tools:     caps.Tools.params(),
 		Store:     openai.Bool(false),
 	}
-	opening := cacheable(a.instructions(cfg, caps))
+	opening := message(responses.EasyInputMessageRoleDeveloper, a.instructions(cfg, caps))
 	history := a.memory.history(conversationID, a.opts.Now())
 	turn := []responses.ResponseInputItemUnionParam{
 		message(responses.EasyInputMessageRoleDeveloper, a.situation(cfg)),
@@ -387,10 +387,15 @@ func (a *Agent) respond(ctx context.Context, params responses.ResponseNewParams,
 	}
 	if err := stream.Err(); err != nil {
 		var apiErr *openai.Error
-		if errors.As(err, &apiErr) && apiErr.Code == usageLimitCode {
+		if !errors.As(err, &apiErr) {
+			return nil, fmt.Errorf("agent: responses: %w", err)
+		}
+		if apiErr.Code == usageLimitCode {
 			return nil, fmt.Errorf("%w: %v", errUsageLimit, err)
 		}
-		return nil, fmt.Errorf("agent: responses: %w", err)
+		// The SDK's error text is only the status; OpenAI's explanation is in
+		// its fields.
+		return nil, fmt.Errorf("agent: responses: %w: %s (code %q, param %q)", err, apiErr.Message, apiErr.Code, apiErr.Param)
 	}
 	return nil, errors.New("agent: stream ended without response.completed")
 }
@@ -447,18 +452,6 @@ func message(role responses.EasyInputMessageRole, text string) responses.Respons
 	return responses.ResponseInputItemUnionParam{OfMessage: &responses.EasyInputMessageParam{
 		Role:    role,
 		Content: responses.EasyInputMessageContentUnionParam{OfString: openai.String(text)},
-	}}
-}
-
-// cacheable is a developer message marked as the end of a prefix for
-// OpenAI's prompt cache to keep, so a new conversation can reuse it.
-func cacheable(text string) responses.ResponseInputItemUnionParam {
-	breakpoint := responses.NewResponseInputTextPromptCacheBreakpointParam()
-	return responses.ResponseInputItemUnionParam{OfMessage: &responses.EasyInputMessageParam{
-		Role: responses.EasyInputMessageRoleDeveloper,
-		Content: responses.EasyInputMessageContentUnionParam{OfInputItemContentList: responses.ResponseInputMessageContentListParam{
-			{OfInputText: &responses.ResponseInputTextParam{Text: text, PromptCacheBreakpoint: breakpoint}},
-		}},
 	}}
 }
 
