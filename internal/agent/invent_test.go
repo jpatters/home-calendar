@@ -45,8 +45,6 @@ var beanbagFrames = [][]string{
 type drawing struct {
 	Name    string     `json:"name"`
 	Doing   string     `json:"doing"`
-	Posture string     `json:"posture"`
-	Spot    string     `json:"spot"`
 	Palette []swatch   `json:"palette"`
 	Frames  [][]string `json:"frames"`
 }
@@ -60,8 +58,6 @@ func beanbags() drawing {
 	return drawing{
 		Name:    "Juggling",
 		Doing:   "juggling three beanbags",
-		Posture: "stand",
-		Spot:    "middle",
 		Palette: []swatch{{"1", "#d83b3b"}, {"2", "#4f86c6"}, {"3", "#f2c14e"}},
 		Frames:  beanbagFrames,
 	}
@@ -130,6 +126,30 @@ func TestInventingAsksTheHobbyModelHardForADrawingWithNoTools(t *testing.T) {
 		if !strings.Contains(prompt, name) {
 			t.Errorf("prompt doesn't name %q as taken", name)
 		}
+	}
+}
+
+// Left to choose, the model put every hobby on the rug sitting down, so Ziggy
+// picks the way he does the new one: whichever posture and spot his
+// hobbies use least.
+func TestANewHobbyIsDoneWherePosturesAndSpotsAreLeastUsed(t *testing.T) {
+	fake := newFakeOpenAI(t, beanbags().reply())
+	a, _ := newAgent(t, fake, func(o *agent.Options) { o.Config = hobbyConfig })
+	existing := []types.InventedHobby{
+		{ID: "i1", Name: "Knitting", Posture: "sit", Spot: "rug"},
+		{ID: "i2", Name: "Yo-yo", Posture: "stand", Spot: "middle"},
+	}
+
+	h, err := a.InventHobby(context.Background(), existing)
+	if err != nil {
+		t.Fatalf("InventHobby: %v", err)
+	}
+
+	if h.Posture != "stand" || h.Spot != "window" {
+		t.Errorf("hobby is done %s at %s, want standing by the window", h.Posture, h.Spot)
+	}
+	if asked := strings.Join(transcript(request(t, fake, 0)), "\n"); !strings.Contains(asked, "standing up, by the window") {
+		t.Errorf("request says %q, want the model told he does it standing by the window", asked)
 	}
 }
 

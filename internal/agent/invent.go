@@ -22,13 +22,11 @@ const inventTimeout = 5 * time.Minute
 // inventPrompt is what the hobby model is told; the hobbies Ziggy already
 // has are added after it.
 const inventPrompt = `You invent a new hobby for Ziggy and draw the prop he holds while doing it.
-Ziggy is a cheerful little 8-bit person who lives in a cozy pixel room on a family's wall display, with a window, a calendar on the wall, a bed, a rug, and his hamster Biscuit in a cage on a shelf. Kids live in this home, so the hobby must be family friendly: something wholesome a little person could do indoors in his room, using a small prop he can hold.
+Ziggy is a cheerful little 8-bit person who lives in a cozy pixel room on a family's wall display, with a window, a calendar on the wall, a bed, a rug, and his hamster Biscuit in a cage on a shelf. Kids live in this home, so the hobby must be family friendly: something wholesome a little person could do indoors in his room, using a small prop he can hold. You'll be told whether he does it standing or sitting and where in the room; invent something that suits that.
 
 Answer with:
 - name: a short title for the hobby, 1 to 30 characters, like "Juggling".
-- doing: a lower-case phrase, 1 to 60 characters, that completes "Ziggy is ...", like "juggling three beanbags".
-- posture: "stand" if he does it standing up, or "sit" if he does it sitting cross-legged on the floor.
-- spot: where in the room he does it: "rug", "window" or "middle".
+- doing: a phrase in lower case (but with names like Biscuit capitalised), 1 to 60 characters, that completes "Ziggy is ...", like "juggling three beanbags".
 - palette: 1 to 6 colours for the prop, each with a key from "1" to "6" and a colour as "#rrggbb". Pick cheerful colours that stand out against his warm-coloured room.
 - frames: exactly 2 drawings of the prop, each exactly 10 rows of exactly 12 characters, one character per pixel: "." is transparent, "k" is the dark outline ink (#2b2233), and "1" to "6" are your palette colours. Use only keys that are in your palette. Draw at least 12 pixels in each frame. The two frames should differ slightly, so the prop animates when they alternate, like something moving or bobbing.
 
@@ -148,13 +146,45 @@ func frames(fs [][]string) string {
 	return b.String()
 }
 
-// takenHobbies tells the model which hobbies Ziggy already has.
-func takenHobbies(existing []types.InventedHobby) string {
+// takenHobbies tells the model which hobbies Ziggy already has and how he
+// does the new one.
+func takenHobbies(existing []types.InventedHobby, w way) string {
 	names := append([]string{}, hobbies.Drawn...)
 	for _, h := range existing {
 		names = append(names, h.Name)
 	}
-	return fmt.Sprintf("Ziggy already has these hobbies, so invent something different from all of them: %s.", strings.Join(names, ", "))
+	return fmt.Sprintf("Ziggy already has these hobbies, so invent something different from all of them: %s. He does this new one %s, %s.",
+		strings.Join(names, ", "), postureWords[w.posture], spotWords[w.spot])
+}
+
+// way is how Ziggy does a hobby: his posture and where in the room.
+type way struct{ posture, spot string }
+
+// ways in the order they're chosen when equally used.
+var ways = []way{
+	{"stand", "middle"}, {"sit", "rug"}, {"stand", "window"},
+	{"sit", "window"}, {"stand", "rug"}, {"sit", "middle"},
+}
+
+var (
+	postureWords = map[string]string{"stand": "standing up", "sit": "sitting cross-legged on the floor"}
+	spotWords    = map[string]string{"rug": "on the rug", "window": "by the window", "middle": "in the middle of the room"}
+)
+
+// leastUsedWay picks how the next hobby is done, so his hobbies spread
+// around the room instead of all landing where the model likes best.
+func leastUsedWay(existing []types.InventedHobby) way {
+	used := map[way]int{}
+	for _, h := range existing {
+		used[way{h.Posture, h.Spot}]++
+	}
+	best := ways[0]
+	for _, w := range ways[1:] {
+		if used[w] < used[best] {
+			best = w
+		}
+	}
+	return best
 }
 
 var inventRow = map[string]any{"type": "string", "pattern": "^[.k1-6]{12}$"}
@@ -163,12 +193,10 @@ var inventRow = map[string]any{"type": "string", "pattern": "^[.k1-6]{12}$"}
 var inventSchema = map[string]any{
 	"type":                 "object",
 	"additionalProperties": false,
-	"required":             []string{"name", "doing", "posture", "spot", "palette", "frames"},
+	"required":             []string{"name", "doing", "palette", "frames"},
 	"properties": map[string]any{
-		"name":    map[string]any{"type": "string"},
-		"doing":   map[string]any{"type": "string"},
-		"posture": map[string]any{"type": "string", "enum": []string{"stand", "sit"}},
-		"spot":    map[string]any{"type": "string", "enum": []string{"rug", "window", "middle"}},
+		"name":  map[string]any{"type": "string"},
+		"doing": map[string]any{"type": "string"},
 		"palette": map[string]any{
 			"type":     "array",
 			"minItems": 1,
@@ -208,6 +236,7 @@ func (a *Agent) InventHobby(ctx context.Context, existing []types.InventedHobby)
 	ctx, cancel := context.WithTimeout(ctx, inventTimeout)
 	defer cancel()
 	cfg := a.opts.Config()
+	how := leastUsedWay(existing)
 	params := responses.ResponseNewParams{
 		Model:     cfg.Agent.HobbyModel,
 		Reasoning: shared.ReasoningParam{Effort: shared.ReasoningEffortHigh},
@@ -221,7 +250,7 @@ func (a *Agent) InventHobby(ctx context.Context, existing []types.InventedHobby)
 		}},
 		Input: responses.ResponseNewParamsInputUnion{OfInputItemList: responses.ResponseInputParam{
 			message(responses.EasyInputMessageRoleDeveloper, inventInstructions()),
-			message(responses.EasyInputMessageRoleUser, takenHobbies(existing)),
+			message(responses.EasyInputMessageRoleUser, takenHobbies(existing, how)),
 		}},
 	}
 	resp, err := a.respond(ctx, params, func(string, string) {}, func() {})
@@ -242,8 +271,6 @@ func (a *Agent) InventHobby(ctx context.Context, existing []types.InventedHobby)
 	var drawn struct {
 		Name    string `json:"name"`
 		Doing   string `json:"doing"`
-		Posture string `json:"posture"`
-		Spot    string `json:"spot"`
 		Palette []struct {
 			Key   string `json:"key"`
 			Color string `json:"color"`
@@ -256,8 +283,8 @@ func (a *Agent) InventHobby(ctx context.Context, existing []types.InventedHobby)
 	h := types.InventedHobby{
 		Name:    drawn.Name,
 		Doing:   drawn.Doing,
-		Posture: drawn.Posture,
-		Spot:    drawn.Spot,
+		Posture: how.posture,
+		Spot:    how.spot,
 		Palette: map[string]string{},
 		Frames:  drawn.Frames,
 	}
