@@ -61,6 +61,7 @@ type Deps struct {
 	HotTub   HotTubControl
 	Pool     PoolControl
 	Memories MemoryStore
+	Voices   VoiceNamer
 	Home     HomeControl
 	// Lists, when set, reaches the household's Apple Reminders lists.
 	Lists ListsControl
@@ -94,6 +95,7 @@ func All(d Deps) []agent.Tool {
 		remember(d),
 		updateMemory(d),
 		forget(d),
+		nameVoice(d),
 		listDevices(d),
 		controlDevice(d),
 	)

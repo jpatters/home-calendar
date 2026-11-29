@@ -135,7 +135,11 @@ docker pull ghcr.io/jpatters/home-calendar:latest  # tracks main
 docker pull ghcr.io/jpatters/home-calendar:v1.2.3  # pinned release
 ```
 
-Images are `linux/amd64` only.
+Images are `linux/amd64` only. The same workflow also publishes
+`ghcr.io/jpatters/home-calendar-voiceprint`, the optional speaker
+identification service (built from `Dockerfile.voiceprint`; see
+[Assistant setup](#assistant-setup-ziggy)); its package needs the same
+one-time switch to public.
 
 On first run the app seeds an empty config at `./data/config.json`. Go to
 `/admin`, add your Google Calendar iCal URLs, search for your city in the
@@ -177,6 +181,12 @@ npm --prefix web run build
 rm -rf internal/server/dist && cp -r web/dist internal/server/dist
 go build ./cmd/server
 ```
+
+`go build ./cmd/server` needs no cgo. `go test ./...` also builds the
+voiceprint service's speaker model wrapper (`internal/voiceprint/sherpa`),
+which uses cgo with sherpa-onnx's prebuilt libraries (macOS or glibc Linux
+with a C compiler); its real-model tests skip unless `VOICEPRINT_MODEL`
+points at the CAM++ model file.
 
 ## Configuration
 
@@ -347,6 +357,11 @@ assigns IDs, and triggers an immediate refresh.
 | GET    | `/api/agent/reminders/lists`  | The connected Mac's Reminders lists (`[{"id","title"}]`), for choosing which ones Ziggy can use |
 | GET/POST   | `/api/agent/memories`     | List Ziggy's memories (`{"memories": [...]}`) or add one (`{"text": "..."}`) |
 | PUT/DELETE | `/api/agent/memories/{id}` | Edit (`{"text": "..."}`) or delete a memory |
+| POST   | `/api/voices/heard`           | From voiceprint: one hearing (`{"embedding": [...], "seconds": 2.1, "wav": "<base64>"}`, at most 2 MiB) |
+| GET    | `/api/voices`                 | The voices Ziggy has learned (`{"voices": [{"id","name","heard","firstHeard","lastHeard","clips"}]}`), most recently heard first |
+| PUT/DELETE | `/api/voices/{id}`        | Name (`{"name": "..."}`; a name another voice has merges the two) or delete a voice |
+| POST   | `/api/voices/{id}/merge`      | Merge a voice into another (`{"into": "<id>"}`) |
+| GET    | `/api/voices/{id}/clips/{clip}` | One of a voice's recent clips, as `audio/wav` |
 | GET    | `/api/ws`                     | WebSocket: snapshot + live updates        |
 
 The `POST …/refresh` endpoints return `409 Conflict` when the corresponding
@@ -522,7 +537,46 @@ key" or "Not connected").
    - Under **Settings → Voice assistants**, choose that agent as the
      conversation agent of an Assist pipeline.
    - The "Hey Ziggy" wake word is configured on the voice device / Home
-     Assistant side; this app never hears audio.
+     Assistant side; the app itself only hears audio through voiceprint
+     (below), if you add it.
+
+**Knowing who's speaking (optional).** The `home-calendar-voiceprint` image
+sits between Home Assistant and the speech-to-text server (Wyoming, e.g.
+wyoming-whisper on port 10300). It passes everything through untouched and,
+on the side, tells Ziggy whose voice each spoken request sounds like, so he
+can use people's names and keep what he remembers about the right person.
+Transcripts never wait for the voice: if that part is slow or fails, Ziggy
+just can't tell who's talking. Speech-to-text does go through voiceprint, so
+it must be running for the pipeline to hear anything.
+
+1. Run it on the same host, on the host network:
+   ```bash
+   docker run -d --name voiceprint --network host --restart unless-stopped \
+     ghcr.io/jpatters/home-calendar-voiceprint:latest \
+     --listen :10301 --upstream 127.0.0.1:10300 \
+     --report http://127.0.0.1:8080/api/voices/heard
+   ```
+2. In Home Assistant, **Settings → Devices & services → Add integration →
+   Wyoming Protocol**, host `127.0.0.1` (the Docker host's address, if Home
+   Assistant runs elsewhere), port `10301`.
+3. Under **Settings → Voice assistants**, pick that new entry as the
+   pipeline's **Speech-to-text**.
+
+There's no enrollment: Ziggy learns voices as people talk to him. After he's
+heard a new voice a few times he asks, once, who it is and remembers the
+answer. The admin **Voices** tab lists every voice with its recent clips to
+listen to; name, rename, merge (when one person ended up as two voices) or
+delete them there. Ziggy can name a voice he doesn't know but never renames
+one, and never gives a voice a name another voice already has (merging is
+admin-only); fix mistakes in admin. Very short clips (under 1.5 seconds) that
+sound like nobody he knows never start a new voice. A hearing only counts for a
+spoken request that arrives within 5 seconds of it, and the server keeps one
+latest hearing for the whole house: if people talk to two voice devices at
+the same moment, their speakers can be swapped. Voices are stored in `voices.json` and a `voices/`
+folder of clips next to `config.json`, readable only by the server's user and
+never sent to the displays. This is personalisation, not security: a voice
+that sounds like someone is treated as them, so never rely on it to protect
+anything.
 
 **Memories.** Ziggy remembers lasting things about the household between
 conversations: preferences, routines, names, birthdays and corrections. He

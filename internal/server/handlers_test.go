@@ -24,6 +24,7 @@ import (
 	"github.com/jpatters/home-calendar/internal/snowday"
 	"github.com/jpatters/home-calendar/internal/tide"
 	"github.com/jpatters/home-calendar/internal/types"
+	"github.com/jpatters/home-calendar/internal/voices"
 	"github.com/jpatters/home-calendar/internal/weather"
 )
 
@@ -710,7 +711,11 @@ func TestPoolTargetReturnsAndBroadcastsNewSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("memories.Open: %v", err)
 	}
-	srv, handler, err := New(ctx, Options{Config: store, Secrets: sec, Memories: mem})
+	vs, err := voices.Open(filepath.Join(t.TempDir(), "voices.json"))
+	if err != nil {
+		t.Fatalf("voices.Open: %v", err)
+	}
+	srv, handler, err := New(ctx, Options{Config: store, Secrets: sec, Memories: mem, Voices: vs})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}

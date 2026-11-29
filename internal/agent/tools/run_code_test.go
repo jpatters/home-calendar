@@ -208,7 +208,7 @@ func TestRunCodeIsOfferedWithOnlyTheLookups(t *testing.T) {
 		}
 	}
 	for _, name := range []string{"create_event", "update_event", "delete_event", "control_device", "set_hot_tub_target",
-		"set_pool_target", "remember", "update_memory", "forget", "add_to_list", "check_off", "run_code"} {
+		"set_pool_target", "remember", "update_memory", "forget", "name_voice", "add_to_list", "check_off", "run_code"} {
 		if got, err := runCode(t, run, "return typeof "+name+";"); err != nil || got != `"undefined"` {
 			t.Errorf("typeof %s in code = %s, %v; want undefined", name, got, err)
 		}

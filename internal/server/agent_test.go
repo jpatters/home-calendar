@@ -22,6 +22,7 @@ import (
 	"github.com/jpatters/home-calendar/internal/memories"
 	"github.com/jpatters/home-calendar/internal/secrets"
 	"github.com/jpatters/home-calendar/internal/types"
+	"github.com/jpatters/home-calendar/internal/voices"
 )
 
 // fakeResponses emulates POST /responses as a server-sent event stream that
@@ -175,6 +176,12 @@ func agentApp(t *testing.T, enabled bool, apiKey, openaiURL string) *httptest.Se
 // Sign in with ChatGPT server.
 func startApp(t *testing.T, dir string, enabled bool, authIssuer string) *httptest.Server {
 	t.Helper()
+	return startAppWith(t, dir, enabled, authIssuer, nil)
+}
+
+// startAppWith is startApp with edit applied to the server's options.
+func startAppWith(t *testing.T, dir string, enabled bool, authIssuer string, edit func(*Options)) *httptest.Server {
+	t.Helper()
 	configPath := filepath.Join(dir, "config.json")
 	store, err := config.Open(configPath)
 	if err != nil {
@@ -203,7 +210,15 @@ func startApp(t *testing.T, dir string, enabled bool, authIssuer string) *httpte
 	if err != nil {
 		t.Fatalf("memories.Open: %v", err)
 	}
-	s, h, err := New(ctx, Options{Config: store, Secrets: sec, Memories: mem, ChatGPTIssuer: authIssuer})
+	vs, err := voices.Open(voices.PathFor(configPath))
+	if err != nil {
+		t.Fatalf("voices.Open: %v", err)
+	}
+	opts := Options{Config: store, Secrets: sec, Memories: mem, Voices: vs, ChatGPTIssuer: authIssuer}
+	if edit != nil {
+		edit(&opts)
+	}
+	s, h, err := New(ctx, opts)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}

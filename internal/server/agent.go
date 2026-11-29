@@ -68,6 +68,7 @@ func (s *Server) refreshAgent() {
 		HotTub:   s.hottub,
 		Pool:     s.pool,
 		Memories: s.memories,
+		Voices:   s.voices,
 	}
 	if client := s.googleCalendarClient(); client != nil {
 		deps.Calendar = client
@@ -149,7 +150,10 @@ func (s *Server) handleAgentConverse(w http.ResponseWriter, r *http.Request) {
 	}
 	converse := s.agent.Converse
 	if body.DeviceID != "" {
-		converse = s.agent.ConverseSpoken
+		speaker := s.speaker()
+		converse = func(ctx context.Context, conversationID, text string, onText func(string)) (string, error) {
+			return s.agent.ConverseSpoken(ctx, conversationID, text, speaker, onText)
+		}
 	}
 	var out *spokenStream
 	var onText func(string)

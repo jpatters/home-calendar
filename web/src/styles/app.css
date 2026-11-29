@@ -1071,6 +1071,11 @@ button.hottub-widget:focus-visible { outline: 2px solid var(--accent); outline-o
 .memory-list li, .memory-add { display: flex; flex-direction: column; gap: 6px; }
 .memory-list textarea, .memory-add textarea { width: 100%; box-sizing: border-box; resize: vertical; font: inherit; padding: 6px 8px; }
 .memory-add { margin-top: 12px; align-items: flex-start; }
+.voice-list { list-style: none; margin: 12px 0; padding: 0; display: flex; flex-direction: column; gap: 16px; }
+.voice-list li { display: flex; flex-direction: column; gap: 6px; }
+.voice-heading { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+.voice-clips { display: flex; flex-wrap: wrap; gap: 6px; }
+.voice-clips audio { max-width: 100%; }
 
 .toggle-row {
   display: flex;

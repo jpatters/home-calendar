@@ -9,6 +9,7 @@ import type {
   PoolSnapshot,
   ReminderList,
   TideStation,
+  Voice,
 } from "./types";
 
 export async function getConfig(): Promise<Config> {
@@ -101,6 +102,20 @@ async function agentRequest<T>(method: string, path: string, body?: object): Pro
   if (!res.ok) {
     const data = await res.json().catch(() => null);
     throw new Error(data?.error || `${method} /api/agent${path} ${res.status}`);
+  }
+  return res.status === 204 ? (undefined as T) : res.json();
+}
+
+// The voice endpoints answer errors the same way as the assistant ones.
+async function voicesRequest<T>(method: string, path: string, body?: object): Promise<T> {
+  const res = await fetch(`/api/voices${path}`, {
+    method,
+    headers: body ? { "Content-Type": "application/json" } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => null);
+    throw new Error(data?.error || `${method} /api/voices${path} ${res.status}`);
   }
   return res.status === 204 ? (undefined as T) : res.json();
 }
@@ -203,4 +218,25 @@ export function updateMemory(id: string, text: string): Promise<Memory> {
 
 export function deleteMemory(id: string): Promise<void> {
   return agentRequest("DELETE", `/memories/${encodeURIComponent(id)}`);
+}
+
+export async function listVoices(): Promise<Voice[]> {
+  return (await voicesRequest<{ voices: Voice[] }>("GET", "")).voices;
+}
+
+/** Names a voice; if another voice already has that name the two are merged and the merged voice is returned. */
+export function renameVoice(id: string, name: string): Promise<Voice> {
+  return voicesRequest("PUT", `/${encodeURIComponent(id)}`, { name });
+}
+
+export function mergeVoice(id: string, into: string): Promise<void> {
+  return voicesRequest("POST", `/${encodeURIComponent(id)}/merge`, { into });
+}
+
+export function deleteVoice(id: string): Promise<void> {
+  return voicesRequest("DELETE", `/${encodeURIComponent(id)}`);
+}
+
+export function voiceClipUrl(id: string, clipId: string): string {
+  return `/api/voices/${encodeURIComponent(id)}/clips/${encodeURIComponent(clipId)}`;
 }

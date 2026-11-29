@@ -295,6 +295,16 @@ export interface Memory {
   updated: string;
 }
 
+/** A voice Ziggy has learned to recognise; `name` is "" until someone names it. */
+export interface Voice {
+  id: string;
+  name: string;
+  heard: number;
+  firstHeard: string;
+  lastHeard: string;
+  clips: string[];
+}
+
 /** A list in the Mac's Apple Reminders. */
 export interface ReminderList {
   id: string;

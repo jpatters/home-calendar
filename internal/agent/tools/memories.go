@@ -35,7 +35,7 @@ type memoryResult struct {
 func remember(d Deps) agent.Tool {
 	return tool[rememberArgs]{
 		name:        "remember",
-		description: "Save something lasting about the household to remember in future conversations, as one short self-contained sentence that names who it's about.",
+		description: "Save something lasting about someone in the household, or the household as a whole, to remember in future conversations, as one short self-contained sentence that names the person it's about, if it's about one.",
 		schema: object(map[string]any{
 			"text": prop("string", "The fact to remember, at most 300 characters."),
 		}),
