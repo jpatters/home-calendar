@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"strings"
 	"sync"
 	"time"
@@ -321,8 +322,10 @@ func (a *Agent) run(ctx context.Context, caps Capabilities, conversationID, text
 	}
 	opening := message(responses.EasyInputMessageRoleDeveloper, a.instructions(cfg, caps))
 	history := a.memory.history(conversationID, a.opts.Now())
+	now := a.opts.Now().In(a.opts.Location)
+	situation := a.situation(now, cfg)
 	turn := []responses.ResponseInputItemUnionParam{
-		message(responses.EasyInputMessageRoleDeveloper, a.situation(cfg)),
+		message(responses.EasyInputMessageRoleDeveloper, situation+lookups(ctx, caps.Tools, now)),
 		message(responses.EasyInputMessageRoleUser, text),
 	}
 	timing := newTurnTiming()
@@ -342,6 +345,9 @@ func (a *Agent) run(ctx context.Context, caps Capabilities, conversationID, text
 		items, called := a.runToolCalls(ctx, caps.Tools, resp, timing)
 		turn = append(turn, items...)
 		if !called {
+			// The lookups are remembered without their results: later turns
+			// bring their own, and old copies would only be out of date.
+			turn[0] = message(responses.EasyInputMessageRoleDeveloper, situation)
 			a.memory.remember(conversationID, turn, a.opts.Now())
 			return sp.reply(), nil
 		}
@@ -457,8 +463,7 @@ func message(role responses.EasyInputMessageRole, text string) responses.Respons
 
 // situation is what changes from turn to turn: the time, what Ziggy is
 // wearing and, now and then outside quiet hours, a dad joke to tell.
-func (a *Agent) situation(cfg types.Config) string {
-	now := a.opts.Now().In(a.opts.Location)
+func (a *Agent) situation(now time.Time, cfg types.Config) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Right now it is %s, %s at %s (UTC%s).",
 		now.Format("Monday"), now.Format("2006-01-02"), now.Format("15:04"), now.Format("-07:00"))
@@ -471,6 +476,36 @@ func (a *Agent) situation(cfg types.Config) string {
 		}
 	}
 	return b.String()
+}
+
+// lookAheadDays is how many days past today each turn's calendar lookup covers.
+const lookAheadDays = 7
+
+// lookups runs the calendar and weather tools ahead of the model, since most
+// questions are about them, so those can be answered without a tool round.
+// A lookup that fails is left out; the model can still call the tool.
+func lookups(ctx context.Context, tools *Registry, now time.Time) string {
+	var b strings.Builder
+	if tools.has("list_events") {
+		from, through := now.Format(time.DateOnly), now.AddDate(0, 0, lookAheadDays).Format(time.DateOnly)
+		args := fmt.Sprintf(`{"start":%q,"end":%q,"calendar":null}`, from, through)
+		if out, err := tools.result(ctx, "list_events", args); err != nil {
+			log.Printf("agent: looking up list_events ahead: %v", err)
+		} else {
+			fmt.Fprintf(&b, "\nEvents on every calendar from %s through %s, from list_events: %s", from, through, out)
+		}
+	}
+	if tools.has("get_weather") {
+		if out, err := tools.result(ctx, "get_weather", "{}"); err != nil {
+			log.Printf("agent: looking up get_weather ahead: %v", err)
+		} else {
+			fmt.Fprintf(&b, "\nThe weather, from get_weather: %s", out)
+		}
+	}
+	if b.Len() == 0 {
+		return ""
+	}
+	return "\nAlready looked up for this turn, so use these rather than calling the tools again; call them only for dates outside this range, or to check something you've changed this turn." + b.String()
 }
 
 // instructions are what Ziggy is always told; they change only with config,

@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -1858,5 +1859,187 @@ func TestNoDadJokeIsOfferedInQuietHours(t *testing.T) {
 	}
 	if asked != 0 {
 		t.Errorf("asked for %d jokes at 22:30, want none used up", asked)
+	}
+}
+
+func weekOfEvents() *recordingTool {
+	return &recordingTool{name: "list_events", result: map[string]any{"events": []map[string]any{
+		{"calendar": "Family", "title": "Volleyball tryouts", "start": "2026-11-29T15:00:00-04:00", "end": "2026-11-29T17:00:00-04:00", "allDay": false},
+	}}}
+}
+
+func forecast() *recordingTool {
+	return &recordingTool{name: "get_weather", result: map[string]any{"daily": []map[string]any{{"date": "2026-11-27", "summary": "flurries-then-sun"}}}}
+}
+
+// lookupRange decodes the range of every list_events call.
+func lookupRange(t *testing.T, events *recordingTool) [][2]string {
+	t.Helper()
+	var out [][2]string
+	for _, raw := range events.calls() {
+		var args struct {
+			Start, End string
+			Calendar   *string
+		}
+		if err := json.Unmarshal([]byte(raw), &args); err != nil {
+			t.Fatalf("list_events args %s: %v", raw, err)
+		}
+		if args.Calendar != nil {
+			t.Errorf("list_events args = %s, want every calendar", raw)
+		}
+		out = append(out, [2]string{args.Start, args.End})
+	}
+	return out
+}
+
+// Calendar and weather questions are the common ones, so each turn arrives
+// with the coming week's events and the forecast already looked up, and the
+// model can answer in one call.
+func TestTheWeeksEventsAndTheForecastArriveWithTheTurn(t *testing.T) {
+	fake := newFakeOpenAI(t, text("resp_1", "Volleyball tryouts at three."))
+	events, weather := weekOfEvents(), forecast()
+	a, _ := newAgent(t, fake, nil, events, weather)
+
+	if got := converse(t, a, "conv-1", "what's on this weekend"); got != "Volleyball tryouts at three." {
+		t.Fatalf("reply = %q", got)
+	}
+
+	if n := len(fake.requests()); n != 1 {
+		t.Fatalf("%d model requests, want the turn answered in one", n)
+	}
+	req := request(t, fake, 0)
+	if got := transcript(req); !slices.Equal(got, []string{"user: what's on this weekend"}) {
+		t.Errorf("transcript = %q, want only the person's words: no calls made for the model", got)
+	}
+	told := told(req)
+	for _, want := range []string{"Volleyball tryouts", "flurries-then-sun", "2026-12-03"} {
+		if !strings.Contains(told, want) {
+			t.Errorf("Ziggy is told:\n%s\nwant it to include %q", told, want)
+		}
+	}
+	if opening := contentText(inputItems(req)[0]["content"]); strings.Contains(opening, "Volleyball") || strings.Contains(opening, "flurries") {
+		t.Errorf("the opening instructions carry this turn's lookups, so they'd change every turn and stop being cached:\n%s", opening)
+	}
+	// The clock is 22:30 on the 26th in Halifax but already the 27th in UTC,
+	// so "today" here is the local date.
+	if got := lookupRange(t, events); !slices.Equal(got, [][2]string{{"2026-11-26", "2026-12-03"}}) {
+		t.Errorf("list_events ranges = %v, want one lookup from today (2026-11-26) through a week later (2026-12-03)", got)
+	}
+}
+
+// Each turn looks again, so a later turn sees the dates and data of its own day.
+func TestEachTurnLooksUpItsOwnWeek(t *testing.T) {
+	fake := newFakeOpenAI(t, text("resp_1", "ok"), text("resp_2", "ok"))
+	events := weekOfEvents()
+	a, clk := newAgent(t, fake, nil, events, forecast())
+
+	converse(t, a, "conv-1", "what's on")
+	clk.Advance(24 * time.Hour)
+	converse(t, a, "conv-1", "and now")
+
+	if got := lookupRange(t, events); !slices.Equal(got, [][2]string{{"2026-11-26", "2026-12-03"}, {"2026-11-27", "2026-12-04"}}) {
+		t.Errorf("list_events ranges = %v, want each turn to look up its own week", got)
+	}
+	if told := told(request(t, fake, 1)); !strings.Contains(told, "2026-12-04") {
+		t.Errorf("the second turn is told:\n%s\nwant its own week, through 2026-12-04", told)
+	}
+}
+
+// A lookup that fails says nothing up front, and the model can still make it.
+func TestALookupThatFailsIsLeftForTheModelToTry(t *testing.T) {
+	fake := newFakeOpenAI(t,
+		calls("resp_1", fnCall{"call_1", "list_events", `{"start":"2026-11-27","end":"2026-11-27","calendar":null}`}),
+		text("resp_2", "I can't reach the calendar."),
+	)
+	events := &recordingTool{name: "list_events", err: errors.New("calendar feed unreachable")}
+	a, _ := newAgent(t, fake, nil, events, forecast())
+
+	converse(t, a, "conv-1", "what's on tomorrow")
+
+	told := told(request(t, fake, 0))
+	if strings.Contains(told, "unreachable") {
+		t.Errorf("Ziggy is told about a failed lookup:\n%s", told)
+	}
+	if !strings.Contains(told, "flurries-then-sun") {
+		t.Errorf("Ziggy is told:\n%s\nwant the forecast that did load", told)
+	}
+	if n := len(events.calls()); n != 2 {
+		t.Errorf("list_events ran %d times, want the failed lookup and then the model's own call", n)
+	}
+	if out := functionOutputs(t, request(t, fake, 1))["call_1"]; !strings.Contains(out, "unreachable") {
+		t.Errorf("the model's list_events call returned %q, want the error for it to explain", out)
+	}
+}
+
+// Only the calendar and the weather are looked up ahead; other tools run
+// only when the model calls them.
+func TestOtherToolsArentRunAhead(t *testing.T) {
+	fake := newFakeOpenAI(t, text("resp_1", "ok"))
+	events, weather := weekOfEvents(), forecast()
+	hotTub := &recordingTool{name: "get_hot_tub", result: map[string]any{"temperatureF": 104}}
+	a, _ := newAgent(t, fake, nil, events, weather, hotTub)
+
+	converse(t, a, "conv-1", "hi")
+
+	if len(events.calls()) != 1 || len(weather.calls()) != 1 {
+		t.Errorf("list_events ran %d and get_weather %d times, want each once", len(events.calls()), len(weather.calls()))
+	}
+	if n := len(hotTub.calls()); n != 0 {
+		t.Errorf("get_hot_tub ran %d times though the model never called it", n)
+	}
+}
+
+// Without the calendar and weather tools there's nothing to look up, and
+// Ziggy isn't told about lookups that never happened.
+func TestNoLookupsAreMentionedWithoutTheTools(t *testing.T) {
+	fake := newFakeOpenAI(t, text("resp_1", "ok"))
+	a, _ := newAgent(t, fake, nil)
+
+	converse(t, a, "conv-1", "hi")
+
+	if told := told(request(t, fake, 0)); strings.Contains(told, "looked up") {
+		t.Errorf("Ziggy is told about lookups with no tools to make them:\n%s", told)
+	}
+}
+
+// With only the weather set up, the forecast still arrives on its own.
+func TestTheForecastArrivesWithoutACalendarTool(t *testing.T) {
+	fake := newFakeOpenAI(t, text("resp_1", "ok"))
+	a, _ := newAgent(t, fake, nil, forecast())
+
+	converse(t, a, "conv-1", "will it snow")
+
+	told := told(request(t, fake, 0))
+	if !strings.Contains(told, "flurries-then-sun") {
+		t.Errorf("Ziggy is told:\n%s\nwant the forecast", told)
+	}
+	if strings.Contains(told, "list_events") {
+		t.Errorf("Ziggy is told about calendar lookups with no calendar tool:\n%s", told)
+	}
+}
+
+// A follow-up carries only its own lookups, not earlier turns' copies, which
+// would be out of date and add up turn after turn.
+func TestAFollowUpCarriesOnlyItsOwnLookups(t *testing.T) {
+	fake := newFakeOpenAI(t, text("resp_1", "ok"), text("resp_2", "ok"))
+	titles := []string{"Old dentist appointment", "New dentist appointment"}
+	var turn int
+	events := whileCalled{recordingTool: &recordingTool{name: "list_events"}}
+	events.during = func() {
+		events.result = map[string]any{"events": []map[string]any{{"calendar": "Family", "title": titles[turn], "start": "2026-11-28", "end": "2026-11-28", "allDay": true}}}
+		turn++
+	}
+	a, clk := newAgent(t, fake, nil, events)
+
+	converse(t, a, "conv-1", "what's on")
+	clk.Advance(time.Minute)
+	converse(t, a, "conv-1", "and saturday")
+
+	told := told(request(t, fake, 1))
+	if strings.Contains(told, titles[0]) || !strings.Contains(told, titles[1]) {
+		t.Errorf("the follow-up is told:\n%s\nwant only this turn's lookup (%q), not the earlier one", told, titles[1])
+	}
+	if got := transcript(request(t, fake, 1)); !slices.Equal(got, []string{"user: what's on", "assistant: ok", "user: and saturday"}) {
+		t.Errorf("follow-up transcript = %q, want the conversation so far", got)
 	}
 }
