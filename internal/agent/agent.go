@@ -25,9 +25,9 @@ const (
 	// maxRounds caps model calls per turn so a model that keeps calling
 	// tools cannot hold the request open.
 	maxRounds = 6
-	// defaultTimeout keeps a turn inside Home Assistant's 30 second webhook
-	// timeout.
-	defaultTimeout = 25 * time.Second
+	// defaultTimeout keeps a turn inside Home Assistant's webhook timeout,
+	// set to 60 seconds.
+	defaultTimeout = 55 * time.Second
 	// talkEvery limits how often a reply being written is republished.
 	talkEvery = 200 * time.Millisecond
 )
