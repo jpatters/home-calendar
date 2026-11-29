@@ -380,3 +380,73 @@ func TestAFollowUpToASearchedAnswerResendsTheSearchTurn(t *testing.T) {
 		"user: Thanks",
 	)
 }
+
+// streamedOnly answers like Sign in with ChatGPT does once web_search is
+// offered: each output item arrives in its own output_item.done event, and
+// response.completed lists none of them.
+func streamedOnly(id, say string, items ...string) scripted {
+	events := []string{fmt.Sprintf(`{"type":"response.created","sequence_number":0,"response":{"id":%q,"object":"response","created_at":1764200000,"status":"in_progress","model":"gpt-test","output":[]}}`, id)}
+	if say != "" {
+		msg := fmt.Sprintf(`{"type":"message","id":"msg_%s","role":"assistant","status":"completed","content":[{"type":"output_text","text":%q,"annotations":[]}]}`, id, say)
+		events = append(events,
+			fmt.Sprintf(`{"type":"response.output_text.delta","sequence_number":0,"item_id":"msg_%s","output_index":0,"content_index":0,"delta":%q,"logprobs":[]}`, id, say),
+			fmt.Sprintf(`{"type":"response.output_item.done","sequence_number":0,"output_index":0,"item":%s}`, msg),
+		)
+	}
+	for i, item := range items {
+		if strings.Contains(item, `"web_search_call"`) {
+			events = append(events, searchStart)
+		}
+		events = append(events, fmt.Sprintf(`{"type":"response.output_item.done","sequence_number":0,"output_index":%d,"item":%s}`, i+1, item))
+	}
+	return scripted{events: append(events, fmt.Sprintf(`{"type":"response.completed","sequence_number":0,"response":{"id":%q,"object":"response","created_at":1764200000,"status":"completed","model":"gpt-test","output":[]}}`, id))}
+}
+
+func fnCallItem(c fnCall) string {
+	return fmt.Sprintf(`{"type":"function_call","id":"fc_%s","call_id":%q,"namespace":"__NS__","name":%q,"arguments":%q,"status":"completed"}`, c.callID, c.callID, c.name, c.args)
+}
+
+// With web_search offered, the final response.completed event from Sign in
+// with ChatGPT lists no output (seen live 2026-11-29), so the turn has to be
+// built from the items as they stream.
+func TestASearchedCardIsShownWhenTheFinalResponseListsNothing(t *testing.T) {
+	show := &recordingTool{name: "show_on_screen", result: map[string]bool{"shown": true}}
+	call := fnCall{"call_1", "show_on_screen", cardArgs}
+	fake := newFakeOpenAI(t,
+		streamedOnly("resp_1", "Sure, let me find one.", searchItem("white cake recipe"), fnCallItem(call)),
+		streamedOnly("resp_2", "I've put a white cake recipe on the screen."),
+	)
+	a, _ := newAgent(t, fake, nil, show)
+
+	reply := converse(t, a, "conv-1", "Find me a white cake recipe")
+
+	if reply != "Sure, let me find one. I've put a white cake recipe on the screen." {
+		t.Errorf("reply = %q, want the acknowledgement and the spoken line", reply)
+	}
+	if got := show.calls(); len(got) != 1 || got[0] != cardArgs {
+		t.Errorf("show_on_screen calls = %v, want the card", got)
+	}
+	second := request(t, fake, 1)
+	wantTranscript(t, second,
+		"user: Find me a white cake recipe",
+		"assistant: Sure, let me find one.",
+		"web_search_call",
+		fmt.Sprintf("call call_1 %s.show_on_screen %s", toolNamespace(second), cardArgs),
+		`output call_1 {"shown":true}`,
+	)
+}
+
+func TestAToolCalledWithoutASearchRunsWhenTheFinalResponseListsNothing(t *testing.T) {
+	pool := &recordingTool{name: "get_pool", result: map[string]int{"temperature": 84}}
+	fake := newFakeOpenAI(t,
+		streamedOnly("resp_1", "", fnCallItem(fnCall{"call_1", "get_pool", "{}"})),
+		streamedOnly("resp_2", "The pool is 84 degrees."),
+	)
+	a, _ := newAgent(t, fake, nil, pool)
+
+	reply := converse(t, a, "conv-1", "How warm is the pool?")
+
+	if reply != "The pool is 84 degrees." || len(pool.calls()) != 1 {
+		t.Errorf("reply = %q, get_pool calls = %v; want the pool looked up and answered", reply, pool.calls())
+	}
+}

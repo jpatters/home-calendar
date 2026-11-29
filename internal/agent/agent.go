@@ -421,6 +421,9 @@ func (a *Agent) respond(ctx context.Context, params responses.ResponseNewParams,
 	}
 	stream := a.client.Responses.NewStreaming(ctx, params, option.WithAPIKey(token))
 	defer stream.Close()
+	// Once web_search is offered, Sign in with ChatGPT's response.completed
+	// lists no output, so the items are also kept as they stream.
+	var streamed []responses.ResponseOutputItemUnion
 	for stream.Next() {
 		ev := stream.Current()
 		switch ev.Type {
@@ -429,8 +432,13 @@ func (a *Agent) respond(ctx context.Context, params responses.ResponseNewParams,
 			onText(d.ItemID, d.Delta)
 		case "response.web_search_call.in_progress":
 			onSearch()
+		case "response.output_item.done":
+			streamed = append(streamed, ev.AsResponseOutputItemDone().Item)
 		case "response.completed":
 			resp := ev.AsResponseCompleted().Response
+			if len(resp.Output) == 0 {
+				resp.Output = streamed
+			}
 			return &resp, nil
 		case "response.failed":
 			e := ev.AsResponseFailed().Response.Error
