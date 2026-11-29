@@ -1283,7 +1283,7 @@ func TestConverseSpokenMarksEveryStateOfItsTurn(t *testing.T) {
 		}
 	}, weather)
 
-	if _, err := a.ConverseSpoken(context.Background(), "conv-1", "Weather?", nil); err != nil {
+	if _, err := a.ConverseSpoken(context.Background(), "conv-1", "Weather?", agent.Speaker{}, nil); err != nil {
 		t.Fatalf("ConverseSpoken: %v", err)
 	}
 	mu.Lock()
@@ -1666,7 +1666,7 @@ func TestConverseSpeaksWhatTheModelSaysBeforeCallingATool(t *testing.T) {
 	)
 	a, _ := newAgent(t, fake, nil, whileCalled{weather, func() { saidByThen = said.String() }})
 
-	reply, err := a.ConverseSpoken(context.Background(), "conv-1", "Weather?", func(s string) { said.WriteString(s) })
+	reply, err := a.ConverseSpoken(context.Background(), "conv-1", "Weather?", agent.Speaker{}, func(s string) { said.WriteString(s) })
 
 	if err != nil {
 		t.Fatalf("ConverseSpoken: %v", err)

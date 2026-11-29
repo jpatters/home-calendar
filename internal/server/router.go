@@ -21,6 +21,7 @@ import (
 	"github.com/jpatters/home-calendar/internal/snowday"
 	"github.com/jpatters/home-calendar/internal/tide"
 	"github.com/jpatters/home-calendar/internal/types"
+	"github.com/jpatters/home-calendar/internal/voices"
 	"github.com/jpatters/home-calendar/internal/weather"
 )
 
@@ -28,7 +29,13 @@ type Server struct {
 	cfg      *config.Store
 	secrets  *secrets.Store
 	memories *memories.Store
-	chatgpt  *chatgpt.Client
+	voices   *voices.Store
+	now      func() time.Time
+	// heardMu guards heard, the latest hearing not yet taken by a spoken
+	// request.
+	heardMu sync.Mutex
+	heard   *hearing
+	chatgpt *chatgpt.Client
 	// credMu serializes rebuilding the agent's capabilities.
 	credMu           sync.Mutex
 	ical             *ical.Fetcher
@@ -53,6 +60,9 @@ type Options struct {
 	Config   *config.Store
 	Secrets  *secrets.Store
 	Memories *memories.Store
+	Voices   *voices.Store
+	// Now is the server's clock; nil means time.Now.
+	Now func() time.Time
 	// ChatGPTIssuer is the Sign in with ChatGPT authorization server; empty
 	// uses chatgpt.DefaultIssuer.
 	ChatGPTIssuer string
@@ -65,12 +75,20 @@ func New(ctx context.Context, o Options) (*Server, http.Handler, error) {
 	if o.Memories == nil {
 		return nil, nil, errors.New("server: a memory store is required")
 	}
+	if o.Voices == nil {
+		return nil, nil, errors.New("server: a voice store is required")
+	}
+	if o.Now == nil {
+		o.Now = time.Now
+	}
 	cfg := o.Config
 	hub := NewHub()
 	s := &Server{
 		cfg:      cfg,
 		secrets:  o.Secrets,
 		memories: o.Memories,
+		voices:   o.Voices,
+		now:      o.Now,
 		hub:      hub,
 		rootCtx:  ctx,
 	}
@@ -160,6 +178,12 @@ func New(ctx context.Context, o Options) (*Server, http.Handler, error) {
 	mux.HandleFunc("POST /api/agent/memories", s.handleAddMemory)
 	mux.HandleFunc("PUT /api/agent/memories/{id}", s.handleUpdateMemory)
 	mux.HandleFunc("DELETE /api/agent/memories/{id}", s.handleDeleteMemory)
+	mux.HandleFunc("POST /api/voices/heard", s.handleVoiceHeard)
+	mux.HandleFunc("GET /api/voices", s.handleListVoices)
+	mux.HandleFunc("PUT /api/voices/{id}", s.handleRenameVoice)
+	mux.HandleFunc("POST /api/voices/{id}/merge", s.handleMergeVoice)
+	mux.HandleFunc("DELETE /api/voices/{id}", s.handleDeleteVoice)
+	mux.HandleFunc("GET /api/voices/{id}/clips/{clip}", s.handleVoiceClip)
 	mux.HandleFunc("GET /api/ws", s.handleWS)
 
 	spa, err := newSPAHandler()

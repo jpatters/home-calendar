@@ -18,6 +18,7 @@ import (
 	"github.com/jpatters/home-calendar/internal/memories"
 	"github.com/jpatters/home-calendar/internal/secrets"
 	"github.com/jpatters/home-calendar/internal/server"
+	"github.com/jpatters/home-calendar/internal/voices"
 )
 
 func main() {
@@ -41,7 +42,7 @@ func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
 
-	srv, handler, err := server.New(ctx, server.Options{Config: store, Secrets: st.secrets, Memories: st.memories, DadJokes: dadjoke.DefaultURL})
+	srv, handler, err := server.New(ctx, server.Options{Config: store, Secrets: st.secrets, Memories: st.memories, Voices: st.voices, DadJokes: dadjoke.DefaultURL})
 	if err != nil {
 		log.Fatalf("start server: %v", err)
 	}
@@ -87,10 +88,11 @@ type stores struct {
 	config   *config.Store
 	secrets  *secrets.Store
 	memories *memories.Store
+	voices   *voices.Store
 }
 
-// openStores opens the config file and the secrets and memories files beside
-// it.
+// openStores opens the config file and the secrets, memories and voices
+// files beside it.
 func openStores(configPath string) (stores, error) {
 	cfg, err := config.Open(configPath)
 	if err != nil {
@@ -104,7 +106,11 @@ func openStores(configPath string) (stores, error) {
 	if err != nil {
 		return stores{}, fmt.Errorf("open memories: %w", err)
 	}
-	return stores{config: cfg, secrets: sec, memories: mem}, nil
+	vs, err := voices.Open(voices.PathFor(configPath))
+	if err != nil {
+		return stores{}, fmt.Errorf("open voices: %w", err)
+	}
+	return stores{config: cfg, secrets: sec, memories: mem, voices: vs}, nil
 }
 
 func envOr(key, fallback string) string {

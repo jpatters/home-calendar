@@ -14,12 +14,13 @@ import HotTubPanel from "./HotTubPanel";
 import DisplayPanel from "./DisplayPanel";
 import AssistantPanel from "./AssistantPanel";
 import MemoriesPanel from "./MemoriesPanel";
+import VoicesPanel from "./VoicesPanel";
 
 interface Props {
   live: LiveData;
 }
 
-type SectionId = "calendars" | "weather" | "tide" | "snowday" | "baseball" | "hockey" | "pool" | "hottub" | "assistant" | "memories" | "display";
+type SectionId = "calendars" | "weather" | "tide" | "snowday" | "baseball" | "hockey" | "pool" | "hottub" | "assistant" | "memories" | "voices" | "display";
 
 interface Section {
   id: SectionId;
@@ -44,6 +45,7 @@ const SECTIONS: Section[] = [
   { id: "hottub", label: "Hot Tub", refresh: { noun: "hot tub", run: refreshHotTub, available: (c) => c.hotTub.enabled && !!c.hotTub.host } },
   { id: "assistant", label: "Assistant" },
   { id: "memories", label: "Memories" },
+  { id: "voices", label: "Voices" },
   { id: "display", label: "Display" },
 ];
 
@@ -235,6 +237,8 @@ function renderSection(
       return <AssistantPanel value={draft.agent} onChange={(agent) => setDraft({ ...draft, agent })} />;
     case "memories":
       return <MemoriesPanel />;
+    case "voices":
+      return <VoicesPanel />;
     case "display":
       return (
         <DisplayPanel

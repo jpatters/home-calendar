@@ -1,0 +1,36 @@
+# --- Stage 1: build the voiceprint binary against sherpa-onnx ----------------
+FROM golang:1.26-bookworm AS build
+WORKDIR /src
+
+COPY go.mod go.sum ./
+# The only modules cmd/voiceprint imports; a blanket download would also pull
+# the macOS and Windows sherpa-onnx libraries.
+RUN go mod download github.com/k2-fsa/sherpa-onnx-go/v2 github.com/k2-fsa/sherpa-onnx-go-linux/v2
+
+COPY cmd/voiceprint/ cmd/voiceprint/
+COPY internal/wyoming/ internal/wyoming/
+COPY internal/voiceprint/ internal/voiceprint/
+
+RUN CGO_ENABLED=1 go build -ldflags="-s -w" -o /out/voiceprint ./cmd/voiceprint \
+ && mkdir -p /out/lib \
+ && cp "$(go list -m -f '{{.Dir}}' github.com/k2-fsa/sherpa-onnx-go-linux/v2)/lib/$(uname -m)-unknown-linux-gnu/"*.so /out/lib/
+
+RUN curl -fsSL -o /out/campplus.onnx \
+      https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx \
+ && echo "98daf9bcf1c8abf3db374fec4c27a5eda7c58705bb3f180d057b085a72a88bb5  /out/campplus.onnx" | sha256sum -c -
+
+# --- Stage 2: runtime image --------------------------------------------------
+FROM debian:bookworm-slim
+LABEL org.opencontainers.image.source="https://github.com/jpatters/home-calendar"
+LABEL org.opencontainers.image.description="Wyoming proxy that tells Ziggy who is speaking"
+LABEL org.opencontainers.image.licenses="MIT"
+
+COPY --from=build /out/lib/ /usr/local/lib/
+ENV LD_LIBRARY_PATH=/usr/local/lib
+COPY --from=build /out/campplus.onnx /models/campplus.onnx
+COPY --from=build /out/voiceprint /usr/local/bin/voiceprint
+
+RUN useradd --system --no-create-home voiceprint
+USER voiceprint
+EXPOSE 10301
+ENTRYPOINT ["/usr/local/bin/voiceprint"]

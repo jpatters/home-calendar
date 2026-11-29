@@ -4,6 +4,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/jpatters/home-calendar/internal/voices"
 )
 
 func TestStartupFailsOnACorruptSecretsFile(t *testing.T) {
@@ -19,7 +21,7 @@ func TestStartupFailsOnACorruptSecretsFile(t *testing.T) {
 	}
 }
 
-func TestStartupOpensConfigSecretsAndMemoriesTogether(t *testing.T) {
+func TestStartupOpensConfigSecretsMemoriesAndVoicesTogether(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "")
 	t.Setenv("GOOGLE_SERVICE_ACCOUNT_JSON", "")
 	dir := t.TempDir()
@@ -36,6 +38,12 @@ func TestStartupOpensConfigSecretsAndMemoriesTogether(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "memories.json")); err != nil {
 		t.Errorf("memories.json not saved beside config.json: %v", err)
+	}
+	if _, err := st.voices.Identify(voices.Heard{Embedding: []float32{1, 0}, Seconds: 2}); err != nil {
+		t.Fatalf("Identify: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "voices.json")); err != nil {
+		t.Errorf("voices.json not saved beside config.json: %v", err)
 	}
 }
 
@@ -71,5 +79,18 @@ func TestZoneKeepsTheDefaultWithoutAUsableWeatherZone(t *testing.T) {
 		if loc := zoneFallback("", weatherTZ); loc != nil {
 			t.Errorf("zoneFallback(weather %q) = %v, want nil", weatherTZ, loc)
 		}
+	}
+}
+
+func TestStartupFailsOnACorruptVoicesFile(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "")
+	t.Setenv("GOOGLE_SERVICE_ACCOUNT_JSON", "")
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "voices.json"), []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := openStores(filepath.Join(dir, "config.json")); err == nil {
+		t.Errorf("openStores err = nil, want startup to stop on a corrupt voices file")
 	}
 }
