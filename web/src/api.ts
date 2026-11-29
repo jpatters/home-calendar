@@ -5,6 +5,7 @@ import type {
   GeoResult,
   HockeyTeam,
   HotTubSnapshot,
+  InventedHobby,
   Memory,
   PoolSnapshot,
   ReminderList,
@@ -129,6 +130,16 @@ async function voicesRequest<T>(method: string, path: string, body?: object): Pr
   return res.status === 204 ? (undefined as T) : res.json();
 }
 
+// The hobby endpoints answer errors the same way as the assistant ones.
+async function hobbiesRequest<T>(method: string, path: string): Promise<T> {
+  const res = await fetch(`/api/hobbies${path}`, { method });
+  if (!res.ok) {
+    const data = await res.json().catch(() => null);
+    throw new Error(data?.error || `${method} /api/hobbies${path} ${res.status}`);
+  }
+  return res.status === 204 ? (undefined as T) : res.json();
+}
+
 function agentAuthRequest<T = AgentAuth>(method: string, path: string, body?: object): Promise<T> {
   return agentRequest<T>(method, `/auth${path}`, body);
 }
@@ -248,4 +259,18 @@ export function deleteVoice(id: string): Promise<void> {
 
 export function voiceClipUrl(id: string, clipId: string): string {
   return `/api/voices/${encodeURIComponent(id)}/clips/${encodeURIComponent(clipId)}`;
+}
+
+/** The hobbies Ziggy invented, oldest first. */
+export async function listHobbies(): Promise<InventedHobby[]> {
+  return (await hobbiesRequest<{ hobbies: InventedHobby[] }>("GET", "")).hobbies;
+}
+
+export function deleteHobby(id: string): Promise<void> {
+  return hobbiesRequest("DELETE", `/${encodeURIComponent(id)}`);
+}
+
+/** Asks Ziggy to invent a hobby now; resolves once he has, which can take minutes. */
+export function inventHobby(): Promise<InventedHobby> {
+  return hobbiesRequest("POST", "/invent");
 }

@@ -38,7 +38,7 @@ func TestReplaceRoundTripsConfig(t *testing.T) {
 		Hockey:  types.Hockey{Enabled: true, TeamAbbr: "TOR", TeamName: "Toronto Maple Leafs"},
 		Pool:    types.Pool{DeviceURL: "http://pool.example"},
 		HotTub:  types.HotTub{Enabled: true, Host: "192.168.1.50"},
-		Agent:   types.Agent{Model: "gpt-6-luna", Effort: "none", QuietStart: "23:00", QuietEnd: "06:00", ReminderLists: []string{"groc"}},
+		Agent:   types.Agent{Model: "gpt-6-luna", Effort: "none", HobbyModel: "gpt-6-sol", QuietStart: "23:00", QuietEnd: "06:00", ReminderLists: []string{"groc"}},
 		Display: types.Display{
 			DefaultView:            "day",
 			CalendarRefreshSeconds: 120,
@@ -406,6 +406,7 @@ func TestAgentIsDisabledWithDefaultsOnConfigWrittenBeforeAgentExisted(t *testing
 		Enabled:          false,
 		Model:            "gpt-6.1-terra",
 		Effort:           "low",
+		HobbyModel:       "gpt-6.2-astra",
 		TextInputEnabled: false,
 		QuietStart:       "22:00",
 		QuietEnd:         "07:00",
@@ -423,6 +424,7 @@ func TestAgentSettingsRoundTrip(t *testing.T) {
 		Enabled:          true,
 		Model:            "gpt-6-luna",
 		Effort:           "none",
+		HobbyModel:       "gpt-6-sol",
 		TextInputEnabled: true,
 		QuietStart:       "21:30",
 		QuietEnd:         "06:15",
@@ -460,6 +462,7 @@ func TestAgentNormalizeRepairsInvalidValues(t *testing.T) {
 		Enabled:    true,
 		Model:      "  ",
 		Effort:     "turbo",
+		HobbyModel: " ",
 		QuietStart: "25:00",
 		QuietEnd:   "7am",
 	}
@@ -468,7 +471,7 @@ func TestAgentNormalizeRepairsInvalidValues(t *testing.T) {
 		t.Fatalf("Replace: %v", err)
 	}
 	a := saved.Agent
-	if a.Model != "gpt-6.1-terra" || a.Effort != "low" || a.QuietStart != "22:00" || a.QuietEnd != "07:00" {
+	if a.Model != "gpt-6.1-terra" || a.HobbyModel != "gpt-6.2-astra" || a.Effort != "low" || a.QuietStart != "22:00" || a.QuietEnd != "07:00" {
 		t.Errorf("normalized agent=%+v", a)
 	}
 }

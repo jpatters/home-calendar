@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/jpatters/home-calendar/internal/voices"
 )
@@ -92,5 +93,35 @@ func TestStartupFailsOnACorruptVoicesFile(t *testing.T) {
 
 	if _, err := openStores(filepath.Join(dir, "config.json")); err == nil {
 		t.Errorf("openStores err = nil, want startup to stop on a corrupt voices file")
+	}
+}
+
+func TestStartupOpensTheHobbiesBesideTheConfig(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "")
+	t.Setenv("GOOGLE_SERVICE_ACCOUNT_JSON", "")
+	dir := t.TempDir()
+
+	st, err := openStores(filepath.Join(dir, "config.json"))
+	if err != nil {
+		t.Fatalf("openStores: %v", err)
+	}
+	if err := st.hobbies.MarkFailure(time.Now()); err != nil {
+		t.Fatalf("MarkFailure: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "hobbies.json")); err != nil {
+		t.Errorf("hobbies.json not saved beside config.json: %v", err)
+	}
+}
+
+func TestStartupFailsOnACorruptHobbiesFile(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "")
+	t.Setenv("GOOGLE_SERVICE_ACCOUNT_JSON", "")
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "hobbies.json"), []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := openStores(filepath.Join(dir, "config.json")); err == nil {
+		t.Errorf("openStores err = nil, want startup to stop on a corrupt hobbies file")
 	}
 }

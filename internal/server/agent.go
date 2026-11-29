@@ -47,6 +47,7 @@ func (s *Server) newAgent(issuer, jokesURL string, timeout time.Duration) {
 		Token:    s.agentToken,
 		Config:   s.cfg.Get,
 		Memories: s.memories,
+		Hobbies:  s.hobbies.List,
 		OnState: func(snap *types.AgentSnapshot) {
 			s.hub.Broadcast(Frame{Type: "agent", Agent: snap})
 		},

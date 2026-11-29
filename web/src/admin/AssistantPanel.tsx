@@ -73,6 +73,17 @@ export default function AssistantPanel({ value, onChange }: Props) {
           />
         </label>
         <label>
+          <span>Hobby model</span>
+          <input
+            type="text"
+            autoComplete="off"
+            placeholder="gpt-6.2-astra"
+            value={value.hobbyModel}
+            onChange={(e) => onChange({ ...value, hobbyModel: e.target.value })}
+          />
+          <span className="hint">Invents a new hobby for Ziggy about once a week, overnight.</span>
+        </label>
+        <label>
           <span>Reasoning effort</span>
           <select
             value={value.effort}

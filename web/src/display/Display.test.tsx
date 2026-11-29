@@ -2,6 +2,8 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import Display from "./Display";
 import { buildConfig, buildLive } from "./displayFixtures";
+import { sceneFor } from "./agent/scene";
+import type { InventedHobby } from "../types";
 
 vi.mock("./CalendarView", () => ({
   default: () => <div data-testid="calendar-view" />,
@@ -16,6 +18,7 @@ import { reloadPage } from "../browser";
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  vi.useRealTimers();
 });
 
 describe("Display widget enable/disable", () => {
@@ -169,5 +172,31 @@ describe("Display refresh button", () => {
     render(<Display live={live} />);
     fireEvent.click(screen.getByRole("button", { name: /refresh/i }));
     expect(reloadPage).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Display assistant", () => {
+  test("Ziggy takes up the hobbies he invented", () => {
+    const juggling: InventedHobby = {
+      id: "i1",
+      name: "Juggling",
+      doing: "juggling three beanbags",
+      posture: "stand",
+      spot: "middle",
+      palette: { "1": "#d83b3b" },
+      frames: [Array(10).fill("..11....11.."), Array(10).fill("....1111....")],
+      created: "2026-07-14T03:00:00Z",
+    };
+    const scheduled = (d: Date) =>
+      sceneFor({ now: d, weather: null, agentState: "idle", quietStart: "22:00", quietEnd: "07:00", invented: ["i1"] })
+        .activity === "i1";
+    let now = new Date(2026, 6, 15, 7, 5);
+    while (!scheduled(now)) now = new Date(now.getTime() + 15 * 60 * 1000);
+    vi.useFakeTimers();
+    vi.setSystemTime(now);
+
+    render(<Display live={{ ...buildLive(buildConfig({ agentEnabled: true })), hobbies: [juggling] }} />);
+
+    expect(screen.getByRole("img", { name: "Assistant is juggling three beanbags" })).toBeTruthy();
   });
 });

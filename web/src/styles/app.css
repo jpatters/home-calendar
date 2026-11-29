@@ -1184,6 +1184,12 @@ button.hottub-widget:focus-visible { outline: 2px solid var(--accent); outline-o
 .memory-add { margin-top: 12px; align-items: flex-start; }
 .voice-list { list-style: none; margin: 12px 0; padding: 0; display: flex; flex-direction: column; gap: 16px; }
 .voice-list li { display: flex; flex-direction: column; gap: 6px; }
+.hobby-list { list-style: none; margin: 12px 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.hobby-list li { display: flex; align-items: center; gap: 12px; }
+.hobby-list h3 { margin: 0 0 2px; font-size: 1em; }
+.hobby-details { flex: 1; min-width: 0; }
+.hobby-preview { width: 48px; height: auto; flex: none; image-rendering: pixelated; }
+.hobby-invent { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .voice-heading { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
 .voice-clips { display: flex; flex-wrap: wrap; gap: 6px; }
 .voice-clips audio { max-width: 100%; }

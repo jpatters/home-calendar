@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { useLiveData } from "./useLiveData";
-import type { ScreenCard } from "./types";
+import type { InventedHobby, ScreenCard } from "./types";
 
 class FakeWebSocket {
   static last: FakeWebSocket | null = null;
@@ -89,5 +89,39 @@ describe("useLiveData screen card", () => {
     FakeWebSocket.last!.receive(snapshot({ screen: card }));
     FakeWebSocket.last!.receive({ type: "agent", agent: null });
     expect(result.current.screen).toEqual(card);
+  });
+});
+
+const hobby: InventedHobby = {
+  id: "i1",
+  name: "Juggling",
+  doing: "juggling three beanbags",
+  posture: "stand",
+  spot: "middle",
+  palette: { "1": "#d83b3b" },
+  frames: [Array(10).fill("111111111111"), Array(10).fill("111111111111")],
+  created: "2026-11-29T03:00:00Z",
+};
+
+describe("useLiveData invented hobbies", () => {
+  test("starts with none", () => {
+    const { result } = renderHook(() => useLiveData());
+    expect(result.current.hobbies).toEqual([]);
+  });
+
+  test("takes the hobbies from a snapshot frame", () => {
+    const { result } = renderHook(() => useLiveData());
+    FakeWebSocket.last!.receive(snapshot({ hobbies: [hobby] }));
+    expect(result.current.hobbies).toEqual([hobby]);
+  });
+
+  test("a hobbies frame replaces them", () => {
+    const { result } = renderHook(() => useLiveData());
+    FakeWebSocket.last!.receive(snapshot({ hobbies: [hobby] }));
+    const second = { ...hobby, id: "i2", name: "Knitting" };
+    FakeWebSocket.last!.receive({ type: "hobbies", hobbies: [hobby, second] });
+    expect(result.current.hobbies).toEqual([hobby, second]);
+    FakeWebSocket.last!.receive({ type: "hobbies", hobbies: [] });
+    expect(result.current.hobbies).toEqual([]);
   });
 });

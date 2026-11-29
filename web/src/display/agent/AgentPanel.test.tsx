@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import AgentPanel from "./AgentPanel";
-import { BEDSIDE_X, LOOKOUT_X, ROOM_W } from "./sprites/room";
-import type { AgentSnapshot } from "../../types";
+import { BEDSIDE_X, INVENTED_X, LOOKOUT_X, ROOM_W } from "./sprites/room";
+import { sceneFor } from "./scene";
+import type { AgentSnapshot, InventedHobby } from "../../types";
 
 type Settings = { textInputEnabled: boolean; quietStart: string; quietEnd: string; voiceDelayMs: number };
 
@@ -381,9 +382,9 @@ describe("AgentPanel", () => {
   });
 
   test.each([
-    [new Date(2026, 6, 15, 7, 17), "reading"],
-    [new Date(2026, 6, 15, 7, 45), "playing a video game"],
-    [new Date(2026, 6, 15, 7, 31), "painting"],
+    [new Date(2026, 6, 15, 9, 3), "reading"],
+    [new Date(2026, 6, 15, 7, 33), "playing a video game"],
+    [new Date(2026, 6, 15, 7, 17), "painting"],
     [new Date(2026, 6, 15, 7, 3), "playing the guitar"],
     [new Date(2026, 6, 15, 11, 15), "cheering Biscuit on"],
   ])("keeps busy with a hobby: at %s he is %s", (now, doing) => {
@@ -393,7 +394,7 @@ describe("AgentPanel", () => {
   });
 
   test("goes back to his hobby where he left it after answering", () => {
-    vi.setSystemTime(new Date(2026, 6, 15, 7, 17));
+    vi.setSystemTime(new Date(2026, 6, 15, 9, 3));
     const position = () => character().style.left;
     const { rerender } = render(<AgentPanel agent={snapshot()} weather={null} settings={settings()} />);
     const reading = position();
@@ -408,7 +409,7 @@ describe("AgentPanel", () => {
   });
 
   test("walks over to his next hobby before starting it", () => {
-    vi.setSystemTime(new Date(2026, 6, 15, 7, 29, 30));
+    vi.setSystemTime(new Date(2026, 6, 15, 9, 14, 30));
     render(<AgentPanel agent={snapshot()} weather={null} settings={settings()} />);
     expect(screen.getByRole("img", { name: "Assistant is reading" })).toBeTruthy();
     const reading = character().style.left;
@@ -418,11 +419,11 @@ describe("AgentPanel", () => {
     expect(screen.getByRole("img", { name: "Assistant is idle" })).toBeTruthy();
 
     advance(3100);
-    expect(screen.getByRole("img", { name: "Assistant is painting" })).toBeTruthy();
+    expect(screen.getByRole("img", { name: "Assistant is playing a video game" })).toBeTruthy();
   });
 
   test("goes back to his hobby after looking out the window", () => {
-    vi.setSystemTime(new Date(2026, 6, 15, 7, 17));
+    vi.setSystemTime(new Date(2026, 6, 15, 9, 3));
     const { rerender } = render(
       <AgentPanel agent={snapshot({ state: "thinking", tool: "get_weather" })} weather={null} settings={settings()} />,
     );
@@ -567,5 +568,88 @@ describe("AgentPanel", () => {
     advance(200);
     expect(screen.queryByText(apology)).toBeNull();
     expect(screen.getByRole("img", { name: "Assistant is idle" })).toBeTruthy();
+  });
+});
+
+describe("AgentPanel invented hobbies", () => {
+  const juggling: InventedHobby = {
+    id: "i1",
+    name: "Juggling",
+    doing: "juggling three beanbags",
+    posture: "stand",
+    spot: "middle",
+    palette: { "1": "#123456", "2": "#abcdef" },
+    frames: [
+      ["..11....22..", "..11....22..", "............", ".....11.....", ".....11.....", ...Array(5).fill("............")],
+      [".....11.....", ".....11.....", "............", "..11....22..", "..11....22..", ...Array(5).fill("............")],
+    ],
+    created: "2026-07-14T03:00:00Z",
+  };
+
+  const character = () => document.querySelector(".agent-character") as HTMLElement;
+  const at = (x: number) => `${(x / ROOM_W) * 100}%`;
+
+  // The first quarter hour of the day the schedule gives the invented hobby,
+  // straight after a drawn hobby elsewhere in the room.
+  function quarterOf(invented: string[]): Date {
+    const activity = (d: Date) => sceneFor({ now: d, weather: null, agentState: "idle", quietStart: "22:00", quietEnd: "07:00", invented }).activity;
+    for (let minute = 7 * 60 + 15; minute < 22 * 60; minute += 15) {
+      const start = new Date(2026, 6, 15, 0, minute);
+      const before = activity(new Date(start.getTime() - 60 * 1000));
+      if (activity(start) === invented[invented.length - 1] && ["read", "game", "paint", "music"].includes(String(before))) {
+        return start;
+      }
+    }
+    throw new Error("the schedule never gives the invented hobby");
+  }
+
+  function renderPanel(hobbies: InventedHobby[]) {
+    return render(<AgentPanel agent={snapshot()} weather={null} settings={settings()} invented={hobbies} />);
+  }
+
+  test("does an invented hobby when the schedule gives it", () => {
+    vi.setSystemTime(new Date(quarterOf(["i1"]).getTime() + 3 * 60 * 1000));
+    renderPanel([juggling]);
+    expect(screen.getByRole("img", { name: "Assistant is juggling three beanbags" })).toBeTruthy();
+    expect(character().style.left).toBe(at(INVENTED_X.middle));
+  });
+
+  test("walks to the invented hobby's spot before taking it up", () => {
+    vi.setSystemTime(new Date(quarterOf(["i1"]).getTime() - 30 * 1000));
+    renderPanel([juggling]);
+
+    advance(60 * 1000);
+    expect(character().style.left).toBe(at(INVENTED_X.middle));
+    expect(screen.getByRole("img", { name: "Assistant is idle" })).toBeTruthy();
+
+    advance(3100);
+    expect(screen.getByRole("img", { name: "Assistant is juggling three beanbags" })).toBeTruthy();
+  });
+
+  test("draws the invented prop in its own colours", () => {
+    vi.setSystemTime(new Date(quarterOf(["i1"]).getTime() + 3 * 60 * 1000));
+    renderPanel([juggling]);
+    const fills = Array.from(screen.getByRole("img").querySelectorAll("rect")).map((r) => r.getAttribute("fill"));
+    expect(fills).toContain("#123456");
+    expect(fills).toContain("#abcdef");
+  });
+
+  test("sits on the rug for a sitting hobby", () => {
+    vi.setSystemTime(new Date(quarterOf(["i1"]).getTime() + 3 * 60 * 1000));
+    renderPanel([{ ...juggling, posture: "sit", spot: "rug" }]);
+    expect(screen.getByRole("img", { name: "Assistant is juggling three beanbags" }).getAttribute("viewBox")).toBe("0 0 16 25");
+    expect(character().style.left).toBe(at(INVENTED_X.rug));
+  });
+
+  test("a newly invented hobby joins the rotation without reloading", () => {
+    const start = quarterOf(["i1"]);
+    vi.setSystemTime(new Date(start.getTime() + 3 * 60 * 1000));
+    const { rerender } = renderPanel([]);
+    expect(screen.queryByRole("img", { name: "Assistant is juggling three beanbags" })).toBeNull();
+
+    rerender(<AgentPanel agent={snapshot()} weather={null} settings={settings()} invented={[juggling]} />);
+    advance(3100);
+
+    expect(screen.getByRole("img", { name: "Assistant is juggling three beanbags" })).toBeTruthy();
   });
 });

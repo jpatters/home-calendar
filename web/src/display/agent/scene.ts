@@ -3,11 +3,12 @@ import type { AgentState, WeatherSnapshot } from "../../types";
 /** A hobby Ziggy keeps himself busy with when nobody needs him. */
 export type Hobby = "read" | "game" | "paint" | "music";
 /**
- * What Ziggy is up to when nobody needs him: a hobby, pottering about
- * (`wander`), or cheering Biscuit on while she runs (`cheer`).
+ * What Ziggy is up to when nobody needs him: a drawn hobby, one he invented
+ * (by its id), pottering about (`wander`), or cheering Biscuit on while she
+ * runs (`cheer`).
  */
-export type Activity = Hobby | "wander" | "cheer";
-export type Pose = "idle" | "think" | "lookout" | "talk" | "listen" | "sleep" | "confused" | Hobby | "cheer";
+export type Activity = Hobby | "wander" | "cheer" | (string & {});
+export type Pose = "idle" | "think" | "lookout" | "talk" | "listen" | "sleep" | "confused" | Hobby | "cheer" | "invented";
 export type Sky = "day" | "dusk" | "night";
 /** What Biscuit the hamster is doing. */
 export type Biscuit = "nap" | "wheel";
@@ -37,6 +38,8 @@ export interface SceneInput {
   awaitingReply?: boolean;
   quietStart: string;
   quietEnd: string;
+  /** Ids of the hobbies Ziggy invented, oldest first; they join the drawn ones. */
+  invented?: string[];
 }
 
 export interface Scene {
@@ -140,7 +143,8 @@ function poseFor(state: AgentState, tool: string | undefined, awaitingReply: boo
   if (state === "error") return "confused";
   if (awaitingReply) return "listen";
   if (activity === null) return "sleep";
-  return activity === "wander" ? "idle" : activity;
+  if (activity === "wander") return "idle";
+  return (HOBBIES as string[]).includes(activity) || activity === "cheer" ? (activity as Pose) : "invented";
 }
 
 const HOBBIES: Hobby[] = ["read", "game", "paint", "music"];
@@ -159,31 +163,37 @@ function fnv1a(s: string): number {
 const dayPlans = new Map<string, Activity[]>();
 
 // One activity per quarter hour, the same on every display and on the server
-// (internal/agent/hobby.go): a hash of the date and quarter picks a hobby or a
-// wander, and a hobby that would repeat the previous quarter's moves on to the
-// next hobby.
-function dayPlan(date: string): Activity[] {
-  let plan = dayPlans.get(date);
+// (internal/agent/hobby.go): a hash of the date and quarter picks a wander or,
+// from its higher bits, one of the drawn and invented hobbies; a hobby that
+// would repeat the previous quarter's moves on to the next one.
+function dayPlan(date: string, invented: string[]): Activity[] {
+  const key = `${date}|${invented.join(",")}`;
+  let plan = dayPlans.get(key);
   if (!plan) {
+    const hobbies: Activity[] = [...HOBBIES, ...invented];
     plan = [];
     let prev: Activity | undefined;
     for (let quarter = 0; quarter < 96; quarter++) {
-      const slot = fnv1a(`${date}#${quarter}`) % 16;
-      let a: Activity = slot < WANDER_SLOTS ? "wander" : HOBBIES[(slot - WANDER_SLOTS) % HOBBIES.length];
-      if (a !== "wander" && a === prev) a = HOBBIES[(HOBBIES.indexOf(a) + 1) % HOBBIES.length];
+      const h = fnv1a(`${date}#${quarter}`);
+      let a: Activity = "wander";
+      if (h % 16 >= WANDER_SLOTS) {
+        let i = (h >>> 4) % hobbies.length;
+        if (hobbies[i] === prev) i = (i + 1) % hobbies.length;
+        a = hobbies[i];
+      }
       plan.push(a);
       prev = a;
     }
-    dayPlans.set(date, plan);
+    dayPlans.set(key, plan);
   }
   return plan;
 }
 
 // Pottering about while Biscuit takes her quarter-hourly run, Ziggy stops to
 // cheer her on.
-function activityFor(today: string, minute: number, quiet: boolean): Activity | null {
+function activityFor(today: string, minute: number, quiet: boolean, invented: string[]): Activity | null {
   if (quiet) return null;
-  const planned = dayPlan(today)[Math.floor(minute / 15)];
+  const planned = dayPlan(today, invented)[Math.floor(minute / 15)];
   return planned === "wander" && minute % 15 < DAY_RUN_MINUTES ? "cheer" : planned;
 }
 
@@ -217,11 +227,20 @@ function conditionsFor(code: number): Conditions {
   return "none";
 }
 
-export function sceneFor({ now, weather, agentState, tool, awaitingReply = false, quietStart, quietEnd }: SceneInput): Scene {
+export function sceneFor({
+  now,
+  weather,
+  agentState,
+  tool,
+  awaitingReply = false,
+  quietStart,
+  quietEnd,
+  invented = [],
+}: SceneInput): Scene {
   const today = localDate(now);
   const minute = now.getHours() * 60 + now.getMinutes();
   const quiet = inQuietHours(minute, minutesOf(quietStart), minutesOf(quietEnd));
-  const activity = activityFor(today, minute, quiet);
+  const activity = activityFor(today, minute, quiet, invented);
   return {
     pose: poseFor(agentState, tool, awaitingReply, activity),
     outfit: quiet ? "pajamas" : (holidayOutfitFor(now) ?? seasonOutfit(now.getMonth())),

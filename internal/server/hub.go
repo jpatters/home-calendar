@@ -20,6 +20,9 @@ type Frame struct {
 	HotTub   *types.HotTubSnapshot   `json:"hottub,omitempty"`
 	Agent    *types.AgentSnapshot    `json:"agent,omitempty"`
 	Screen   *types.ScreenCard       `json:"screen,omitempty"`
+	// Hobbies is a pointer so an empty list is sent as [] and an unset one
+	// not at all.
+	Hobbies *[]types.InventedHobby `json:"hobbies,omitempty"`
 }
 
 // Hub fans out frames to every connected WebSocket client. Each client owns a

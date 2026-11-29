@@ -10,6 +10,7 @@ function agentConfig(overrides: Partial<Agent> = {}): Agent {
   return {
     enabled: false,
     model: "gpt-6.1-terra",
+    hobbyModel: "gpt-6.2-astra",
     effort: "low",
     textInputEnabled: false,
     quietStart: "22:00",
@@ -153,8 +154,13 @@ describe("AssistantPanel", () => {
     ],
     [
       "the model",
-      () => fireEvent.change(screen.getByRole("textbox", { name: /model/i }), { target: { value: "gpt-7" } }),
+      () => fireEvent.change(screen.getByRole("textbox", { name: /^model$/i }), { target: { value: "gpt-7" } }),
       { model: "gpt-7" },
+    ],
+    [
+      "the hobby model",
+      () => fireEvent.change(screen.getByRole("textbox", { name: /hobby model/i }), { target: { value: "gpt-7-pro" } }),
+      { hobbyModel: "gpt-7-pro" },
     ],
     [
       "the reasoning effort",
@@ -203,8 +209,9 @@ describe("AssistantPanel", () => {
   });
 
   test("shows the saved settings", () => {
-    renderPanel(agentConfig({ model: "gpt-x", effort: "medium", quietStart: "23:00", quietEnd: "08:00" }));
-    expect((screen.getByRole("textbox", { name: /model/i }) as HTMLInputElement).value).toBe("gpt-x");
+    renderPanel(agentConfig({ model: "gpt-x", hobbyModel: "gpt-y", effort: "medium", quietStart: "23:00", quietEnd: "08:00" }));
+    expect((screen.getByRole("textbox", { name: /^model$/i }) as HTMLInputElement).value).toBe("gpt-x");
+    expect((screen.getByRole("textbox", { name: /hobby model/i }) as HTMLInputElement).value).toBe("gpt-y");
     expect((screen.getByRole("combobox", { name: /reasoning effort/i }) as HTMLSelectElement).value).toBe("medium");
     expect((screen.getByLabelText(/quiet hours start/i) as HTMLInputElement).value).toBe("23:00");
     expect((screen.getByLabelText(/quiet hours end/i) as HTMLInputElement).value).toBe("08:00");
@@ -655,8 +662,11 @@ describe("Admin assistant tab", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Assistant" }));
     fireEvent.click(screen.getByRole("checkbox", { name: /enable ziggy/i }));
-    fireEvent.change(screen.getByRole("textbox", { name: /model/i }), {
+    fireEvent.change(screen.getByRole("textbox", { name: /^model$/i }), {
       target: { value: "gpt-7" },
+    });
+    fireEvent.change(screen.getByRole("textbox", { name: /hobby model/i }), {
+      target: { value: "gpt-7-pro" },
     });
     await act(async () => {
       fireEvent.click(within(screen.getByRole("contentinfo")).getByRole("button", { name: "Save" }));
@@ -667,7 +677,7 @@ describe("Admin assistant tab", () => {
     );
     expect(put).toBeTruthy();
     const saved: Config = JSON.parse(String(put![1].body));
-    expect(saved.agent).toEqual({ ...config.agent, enabled: true, model: "gpt-7" });
+    expect(saved.agent).toEqual({ ...config.agent, enabled: true, model: "gpt-7", hobbyModel: "gpt-7-pro" });
   });
 
   test("credentials save immediately without the main Save and without touching the config", async () => {

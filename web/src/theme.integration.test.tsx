@@ -24,6 +24,7 @@ function buildLive(theme: Config["display"]["theme"], mode: Config["display"]["m
     hottub: null,
     agent: null,
     screen: null,
+    hobbies: [],
     weather,
     config: {
       calendars: [],
@@ -49,6 +50,7 @@ function buildLive(theme: Config["display"]["theme"], mode: Config["display"]["m
       agent: {
         enabled: false,
         model: "gpt-6.1-terra",
+        hobbyModel: "gpt-6.2-astra",
         effort: "low",
         textInputEnabled: false,
         quietStart: "22:00",
@@ -145,6 +147,7 @@ describe("useTheme", () => {
       hottub: null,
       agent: null,
       screen: null,
+      hobbies: [],
     };
     render(<Harness live={live} />);
     expect(document.documentElement.dataset.palette).toBeUndefined();
