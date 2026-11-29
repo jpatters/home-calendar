@@ -24,6 +24,7 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	defer s.hub.unregister(client)
 
 	cfg := s.cfg.Get()
+	hobbies := s.hobbies.List()
 	snap := Frame{
 		Type:     "snapshot",
 		Config:   &cfg,
@@ -37,6 +38,7 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 		HotTub:   s.hottub.Snapshot(),
 		Agent:    s.agent.Snapshot(),
 		Screen:   s.screen.Current(),
+		Hobbies:  &hobbies,
 	}
 	if data, err := json.Marshal(snap); err == nil {
 		if err := conn.Write(r.Context(), websocket.MessageText, data); err != nil {

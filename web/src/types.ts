@@ -108,6 +108,8 @@ export type AgentEffort =
 export interface Agent {
   enabled: boolean;
   model: string;
+  /** The model that invents Ziggy's new hobbies. */
+  hobbyModel: string;
   effort: AgentEffort;
   textInputEnabled: boolean;
   quietStart: string;
@@ -322,6 +324,22 @@ export interface AgentAuth {
   warning?: string;
 }
 
+/**
+ * A hobby Ziggy invented and drew himself. Each frame is 10 rows of 12 chars:
+ * "." transparent, "k" the room's ink, or a key of `palette` ("1".."6").
+ */
+export interface InventedHobby {
+  id: string;
+  name: string;
+  /** Completes "Ziggy is ...", e.g. "juggling three beanbags". */
+  doing: string;
+  posture: "stand" | "sit";
+  spot: "rug" | "window" | "middle";
+  palette: Record<string, string>;
+  frames: string[][];
+  created: string;
+}
+
 /** Something Ziggy has put up on the wall display to read. */
 export interface ScreenCard {
   title: string;
@@ -345,6 +363,7 @@ export type WSFrame =
       hottub: HotTubSnapshot | null;
       agent: AgentSnapshot | null;
       screen?: ScreenCard;
+      hobbies?: InventedHobby[];
     }
   | { type: "calendar"; events: CalendarEvent[] }
   | { type: "weather"; weather: WeatherSnapshot | null }
@@ -356,4 +375,5 @@ export type WSFrame =
   | { type: "hottub"; hottub: HotTubSnapshot | null }
   | { type: "agent"; agent: AgentSnapshot | null }
   | { type: "screen"; screen?: ScreenCard }
+  | { type: "hobbies"; hobbies?: InventedHobby[] }
   | { type: "config"; config: Config };

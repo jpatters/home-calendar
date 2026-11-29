@@ -59,6 +59,7 @@ export function buildConfig(
     agent: {
       enabled: overrides.agentEnabled ?? false,
       model: "gpt-6.1-terra",
+      hobbyModel: "gpt-6.2-astra",
       effort: "low",
       textInputEnabled: overrides.agentTextInputEnabled ?? false,
       quietStart: "22:00",
@@ -99,5 +100,6 @@ export function buildLive(config: Config): LiveData {
     hottub: null,
     agent: null,
     screen: null,
+    hobbies: [],
   };
 }

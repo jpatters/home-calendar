@@ -19,6 +19,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/jpatters/home-calendar/internal/config"
+	"github.com/jpatters/home-calendar/internal/hobbies"
 	"github.com/jpatters/home-calendar/internal/memories"
 	"github.com/jpatters/home-calendar/internal/secrets"
 	"github.com/jpatters/home-calendar/internal/types"
@@ -182,6 +183,13 @@ func startApp(t *testing.T, dir string, enabled bool, authIssuer string) *httpte
 // startAppWith is startApp with edit applied to the server's options.
 func startAppWith(t *testing.T, dir string, enabled bool, authIssuer string, edit func(*Options)) *httptest.Server {
 	t.Helper()
+	_, app := startServerWith(t, dir, enabled, authIssuer, edit)
+	return app
+}
+
+// startServerWith is startAppWith that also returns the server.
+func startServerWith(t *testing.T, dir string, enabled bool, authIssuer string, edit func(*Options)) (*Server, *httptest.Server) {
+	t.Helper()
 	configPath := filepath.Join(dir, "config.json")
 	store, err := config.Open(configPath)
 	if err != nil {
@@ -214,7 +222,11 @@ func startAppWith(t *testing.T, dir string, enabled bool, authIssuer string, edi
 	if err != nil {
 		t.Fatalf("voices.Open: %v", err)
 	}
-	opts := Options{Config: store, Secrets: sec, Memories: mem, Voices: vs, ChatGPTIssuer: authIssuer}
+	hs, err := hobbies.Open(hobbies.PathFor(configPath))
+	if err != nil {
+		t.Fatalf("hobbies.Open: %v", err)
+	}
+	opts := Options{Config: store, Secrets: sec, Memories: mem, Voices: vs, Hobbies: hs, ChatGPTIssuer: authIssuer}
 	if edit != nil {
 		edit(&opts)
 	}
@@ -225,7 +237,7 @@ func startAppWith(t *testing.T, dir string, enabled bool, authIssuer string, edi
 	t.Cleanup(s.Shutdown)
 	app := httptest.NewServer(h)
 	t.Cleanup(app.Close)
-	return app
+	return s, app
 }
 
 func postConverse(t *testing.T, app *httptest.Server, body string) (int, map[string]any) {

@@ -124,6 +124,7 @@ const PANELS: Record<WidgetId, React.FunctionComponent<IDockviewPanelProps>> = {
     <AgentPanel
       agent={live.agent}
       weather={live.weather}
+      invented={live.hobbies}
       settings={live.config?.agent ?? DEFAULT_AGENT_SETTINGS}
       onSend={sendToAgent}
     />

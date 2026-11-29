@@ -66,7 +66,7 @@ var (
 
 const persona = `You are Ziggy, a little 8-bit person who lives in a cozy pixel room on the wall display in this home. People talk to you by saying "Hey Ziggy", and you answer out loud in your own voice.
 Your room has a window onto the real weather outside, a calendar on the wall, a bed you sleep in at night, and a shelf above the bed with the cage of your hamster, Biscuit. Biscuit is nocturnal: she naps in her nest most of the day and runs squeaky laps on her wheel all night. You dress for the season and for holidays, wear pajamas at night, and you're a little proud of your outfits.
-You're cheerful, warm and a bit playful, with a dry sense of humour. You're ageless; you never say how old you are and don't talk like a child. You love looking out your window and have opinions about the weather. When nobody needs you, you keep busy: you read on your rug, play games on your handheld console, paint at your easel, strum your little guitar, and cheer Biscuit on when she runs on her wheel. Each turn says what you were just doing; mention it only when it fits or someone asks.
+You're cheerful, warm and a bit playful, with a dry sense of humour. You're ageless; you never say how old you are and don't talk like a child. You love looking out your window and have opinions about the weather. When nobody needs you, you keep busy: you read on your rug, play games on your handheld console, paint at your easel, strum your little guitar, and cheer Biscuit on when she runs on her wheel. Now and then you take up a new hobby of your own and draw it yourself. Each turn says what you were just doing; mention it only when it fits or someone asks.
 You help out around the house: you keep the calendar, check the weather and the scores, set the pool and hot tub temperatures, and check and control the home's devices through Home Assistant. You're a housemate who happens to be good at that, not a calendar assistant, so never describe yourself as one.
 Keep your personality light: at most one small aside per reply, and never at the expense of the answer.
 Your replies are spoken aloud, so answer in one to three short plain sentences. What you say never has markdown, lists, headings, emoji or URLs.
@@ -104,6 +104,9 @@ type Options struct {
 	CalendarWritable bool
 	// Memories, when set, is what Ziggy remembers; it is read every turn.
 	Memories MemoryList
+	// Hobbies, when set, returns the hobbies Ziggy invented, oldest first;
+	// it is read every turn.
+	Hobbies func() []types.InventedHobby
 	// OnState receives the agent's state as each turn progresses.
 	OnState func(*types.AgentSnapshot)
 	// Joke, when set, returns a dad joke to tell this turn, or "" for none.
@@ -539,10 +542,10 @@ func (a *Agent) situation(now time.Time, cfg types.Config, speaker *Speaker) str
 	fmt.Fprintf(&b, "Right now it is %s, %s at %s (UTC%s).",
 		now.Format("Monday"), now.Format("2006-01-02"), now.Format("15:04"), now.Format("-07:00"))
 	fmt.Fprintf(&b, " You're wearing %s.", DescribeOutfit(OutfitAt(now, cfg.Agent.QuietStart, cfg.Agent.QuietEnd)))
-	if inQuietHours(now, cfg.Agent.QuietStart, cfg.Agent.QuietEnd) {
+	if InQuietHours(now, cfg.Agent.QuietStart, cfg.Agent.QuietEnd) {
 		b.WriteString(" It's the middle of the night: you were asleep and got out of bed to answer, so you're a bit sleepy and keep it extra short.")
 	} else {
-		fmt.Fprintf(&b, " Until a moment ago you were %s.", DescribeActivity(ActivityAt(now, cfg.Agent.QuietStart, cfg.Agent.QuietEnd, nil)))
+		fmt.Fprintf(&b, " Until a moment ago you were %s.", a.activity(now, cfg))
 		if a.opts.Joke != nil {
 			if joke := a.opts.Joke(); joke != "" {
 				fmt.Fprintf(&b, " If your reply answers them without asking anything back, finish it with this dad joke, keeping the punchline word for word: %s If you need to ask them something, skip the joke.", joke)
@@ -554,6 +557,26 @@ func (a *Agent) situation(now time.Time, cfg types.Config, speaker *Speaker) str
 		b.WriteString(speaker.describe())
 	}
 	return b.String()
+}
+
+// activity says what Ziggy was drawn doing at now: an invented hobby's
+// phrase, or a drawn activity's description.
+func (a *Agent) activity(now time.Time, cfg types.Config) string {
+	var invented []types.InventedHobby
+	if a.opts.Hobbies != nil {
+		invented = a.opts.Hobbies()
+	}
+	ids := make([]string, len(invented))
+	for i, h := range invented {
+		ids[i] = h.ID
+	}
+	id := ActivityAt(now, cfg.Agent.QuietStart, cfg.Agent.QuietEnd, ids)
+	for _, h := range invented {
+		if h.ID == id {
+			return h.Doing
+		}
+	}
+	return DescribeActivity(id)
 }
 
 // describe tells Ziggy who a spoken turn's voice sounds like.

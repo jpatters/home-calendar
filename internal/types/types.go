@@ -74,9 +74,11 @@ type Pool struct {
 // OpenAI Responses API. QuietStart/QuietEnd ("HH:MM", local time) are the hours
 // the on-screen character sleeps. API credentials are never stored here; they come from the environment.
 type Agent struct {
-	Enabled          bool   `json:"enabled"`
-	Model            string `json:"model"`
-	Effort           string `json:"effort"`
+	Enabled bool   `json:"enabled"`
+	Model   string `json:"model"`
+	Effort  string `json:"effort"`
+	// HobbyModel is the model Ziggy invents new hobbies with.
+	HobbyModel       string `json:"hobbyModel"`
 	TextInputEnabled bool   `json:"textInputEnabled"`
 	QuietStart       string `json:"quietStart"`
 	QuietEnd         string `json:"quietEnd"`
@@ -86,6 +88,21 @@ type Agent struct {
 	// ReminderLists are the ids of the Apple Reminders lists Ziggy may read
 	// and change.
 	ReminderLists []string `json:"reminderLists"`
+}
+
+// InventedHobby is a hobby Ziggy made up and drew himself. Doing completes
+// "Ziggy is ...". Frames are two 12x10 drawings of the prop he holds, one
+// char per pixel: "." transparent, "k" the room's ink, or a Palette key
+// ("1".."6") whose colour is "#rrggbb".
+type InventedHobby struct {
+	ID      string            `json:"id"`
+	Name    string            `json:"name"`
+	Doing   string            `json:"doing"`
+	Posture string            `json:"posture"`
+	Spot    string            `json:"spot"`
+	Palette map[string]string `json:"palette"`
+	Frames  [][]string        `json:"frames"`
+	Created time.Time         `json:"created"`
 }
 
 // HotTub configures the Gecko in.touch2 hot tub widget. Host is the module's
@@ -339,6 +356,7 @@ func DefaultConfig() Config {
 		Agent: Agent{
 			Model:      "gpt-6.1-terra",
 			Effort:     "low",
+			HobbyModel: "gpt-6.2-astra",
 			QuietStart: "22:00",
 			QuietEnd:   "07:00",
 		},

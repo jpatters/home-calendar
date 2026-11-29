@@ -15,8 +15,8 @@ import (
 const hobbyFixture = "../../web/src/display/agent/hobbies.fixture.json"
 
 type hobbyCase struct {
-	At         string  `json:"at"`
-	QuietStart string  `json:"quietStart"`
+	At         string   `json:"at"`
+	QuietStart string   `json:"quietStart"`
 	QuietEnd   string   `json:"quietEnd"`
 	Invented   []string `json:"invented"`
 	Activity   *string  `json:"activity"`

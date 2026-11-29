@@ -1,6 +1,7 @@
 // Ziggy's sprite data. Every grid is 16 wide x 28 tall, one char per pixel,
 // "." transparent. Rows 0-3 are headroom for hats; the head starts at row 4.
 // Outfits recolor the shirt (t), pants (p) and shoes (b) and add overlays.
+import type { InventedHobby } from "../../../types";
 import type { Hobby, OutfitId } from "../scene";
 
 export const CHAR_W = 16;
@@ -88,8 +89,10 @@ const CHEER = [
 
 type Layer = Record<number, string>;
 
-/** What Ziggy is doing with his hands: a hobby, or cheering Biscuit on. */
-export type Hold = Hobby | "cheer";
+/** A prop Ziggy drew himself for a hobby he invented. */
+export type InventedProp = Pick<InventedHobby, "posture" | "palette" | "frames">;
+/** What Ziggy is doing with his hands: a hobby, an invented one's prop, or cheering Biscuit on. */
+export type Hold = Hobby | "cheer" | InventedProp;
 
 // Props held in front of him, per hobby, in a few animation frames. `Z` is a
 // game screen and `R` paint on the brush; both change colour as he plays.
@@ -221,6 +224,15 @@ function overlay(rows: string[], layer: Layer): void {
 
 /** Frames each step of a hobby's animation lasts, at the panel's 200 ms frame. */
 const PROP_FRAMES: Record<Hobby, number> = { read: 15, game: 2, paint: 3, music: 1 };
+const INVENTED_PROP_FRAMES = 3;
+/** Where an invented prop's 12x10 drawing sits on the body grid: in front of his hands, or on his lap sitting. */
+const INVENTED_PROP_COL = 2;
+const INVENTED_PROP_ROW = 14;
+
+function inventedLayer(frame: string[]): Layer {
+  const pad = ".".repeat(INVENTED_PROP_COL);
+  return Object.fromEntries(frame.map((row, i) => [INVENTED_PROP_ROW + i, pad + row]));
+}
 
 /**
  * Ziggy in an outfit with a face; holding something (`hold`), his body and
@@ -228,7 +240,9 @@ const PROP_FRAMES: Record<Hobby, number> = { read: 15, game: 2, paint: 3, music:
  */
 export function composeCharacter(outfitId: OutfitId, face: Face, hold?: Hold, frame = 0): CharacterSprite {
   const outfit = OUTFITS[outfitId];
-  const grid = (hold === "read" || hold === "game" ? SIT : hold === "cheer" ? CHEER : BODY).slice();
+  const invented = typeof hold === "object" ? hold : undefined;
+  const sits = hold === "read" || hold === "game" || invented?.posture === "sit";
+  const grid = (sits ? SIT : hold === "cheer" ? CHEER : BODY).slice();
   overlay(grid, FACES[face]);
   // Sitting folds the legs away, so only the upper body's marks show.
   const lastRow = grid.length === SIT_H ? 21 : grid.length - 1;
@@ -236,7 +250,9 @@ export function composeCharacter(outfitId: OutfitId, face: Face, hold?: Hold, fr
     if (face === "back" && FRONT_MARKS.has(mark)) continue;
     overlay(grid, Object.fromEntries(Object.entries(MARKS[mark]).filter(([row]) => Number(row) <= lastRow)));
   }
-  if (hold && hold !== "cheer") {
+  if (invented) {
+    overlay(grid, inventedLayer(invented.frames[Math.floor(frame / INVENTED_PROP_FRAMES) % invented.frames.length]));
+  } else if (typeof hold === "string" && hold !== "cheer") {
     const frames = PROPS[hold];
     overlay(grid, frames[Math.floor(frame / PROP_FRAMES[hold]) % frames.length]);
   }
@@ -251,6 +267,7 @@ export function composeCharacter(outfitId: OutfitId, face: Face, hold?: Hold, fr
       b: outfit.shoes,
       Z: GAME_SCREEN[step % GAME_SCREEN.length],
       R: PAINT[Math.floor(step / 6) % PAINT.length],
+      ...invented?.palette,
     },
   };
 }

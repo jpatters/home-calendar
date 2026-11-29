@@ -38,7 +38,7 @@ const holidayLeadDays = 2
 // quiet hours, else a holiday outfit on or shortly before a holiday, else the
 // season's.
 func OutfitAt(t time.Time, quietStart, quietEnd string) string {
-	if inQuietHours(t, quietStart, quietEnd) {
+	if InQuietHours(t, quietStart, quietEnd) {
 		return "pajamas"
 	}
 	for ahead := 0; ahead <= holidayLeadDays; ahead++ {
@@ -112,9 +112,9 @@ func thanksgivingDay(year int) int {
 	return firstMonday + 7
 }
 
-// inQuietHours reports whether t's wall-clock time falls in [start, end),
+// InQuietHours reports whether t's wall-clock time falls in [start, end),
 // which may wrap midnight; equal start and end means never.
-func inQuietHours(t time.Time, start, end string) bool {
+func InQuietHours(t time.Time, start, end string) bool {
 	s, okS := clockMinutes(start)
 	e, okE := clockMinutes(end)
 	if !okS || !okE || s == e {

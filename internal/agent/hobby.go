@@ -11,7 +11,7 @@ import (
 // Ziggy knows what he was drawn doing; web/src/display/agent/hobbies.fixture.json
 // is checked against both.
 
-var hobbies = []string{"read", "game", "paint", "music"}
+var drawnHobbies = []string{"read", "game", "paint", "music"}
 
 // wanderSlots of every 16 quarter hours are spent pottering about.
 const wanderSlots = 4
@@ -43,7 +43,7 @@ func DescribeActivity(id string) string {
 // Pottering about while Biscuit runs, he cheers her on. It is "" in quiet
 // hours, when he is asleep.
 func ActivityAt(t time.Time, quietStart, quietEnd string, invented []string) string {
-	if inQuietHours(t, quietStart, quietEnd) {
+	if InQuietHours(t, quietStart, quietEnd) {
 		return ""
 	}
 	minute := t.Hour()*60 + t.Minute()
@@ -55,7 +55,7 @@ func ActivityAt(t time.Time, quietStart, quietEnd string, invented []string) str
 }
 
 func dayPlan(date string, invented []string) [96]string {
-	all := append(slices.Clip(hobbies), invented...)
+	all := append(slices.Clip(drawnHobbies), invented...)
 	var plan [96]string
 	prev := ""
 	for quarter := range plan {

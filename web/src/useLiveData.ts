@@ -6,6 +6,7 @@ import type {
   Config,
   HockeySnapshot,
   HotTubSnapshot,
+  InventedHobby,
   PoolSnapshot,
   ScreenCard,
   SnowDaySnapshot,
@@ -28,6 +29,8 @@ export interface LiveData {
   hottub: HotTubSnapshot | null;
   agent: AgentSnapshot | null;
   screen: ScreenCard | null;
+  /** The hobbies Ziggy invented, oldest first. */
+  hobbies: InventedHobby[];
 }
 
 const INITIAL: LiveData = {
@@ -44,6 +47,7 @@ const INITIAL: LiveData = {
   hottub: null,
   agent: null,
   screen: null,
+  hobbies: [],
 };
 
 export function useLiveData(): LiveData {
@@ -91,6 +95,7 @@ export function useLiveData(): LiveData {
                 hottub: frame.hottub ?? null,
                 agent: frame.agent ?? null,
                 screen: frame.screen ?? null,
+                hobbies: frame.hobbies ?? [],
               };
             case "calendar":
               return { ...s, events: frame.events ?? [] };
@@ -112,6 +117,8 @@ export function useLiveData(): LiveData {
               return { ...s, agent: frame.agent ?? null };
             case "screen":
               return { ...s, screen: frame.screen ?? null };
+            case "hobbies":
+              return { ...s, hobbies: frame.hobbies ?? [] };
             case "config":
               return { ...s, config: frame.config };
             default:

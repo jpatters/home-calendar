@@ -16,6 +16,8 @@ export const BEDSIDE_X = 58;
 export const LOOKOUT_X = 17;
 /** Where Ziggy sits, stands or plays for each thing he does when nobody needs him. */
 export const HOBBY_X = { read: 40, game: 56, paint: 15, music: 28, cheer: BEDSIDE_X } as const;
+/** Where Ziggy does a hobby he invented, by the spot it asks for. */
+export const INVENTED_X = { rug: 48, window: 15, middle: 30 } as const;
 /** Top-left of Ziggy's head on the pillow when asleep. */
 export const SLEEP_X = 82;
 export const SLEEP_Y = 31;

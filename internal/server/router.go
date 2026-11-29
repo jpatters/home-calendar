@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"code.dny.dev/ssrf"
@@ -13,6 +14,7 @@ import (
 	"github.com/jpatters/home-calendar/internal/baseball"
 	"github.com/jpatters/home-calendar/internal/chatgpt"
 	"github.com/jpatters/home-calendar/internal/config"
+	"github.com/jpatters/home-calendar/internal/hobbies"
 	"github.com/jpatters/home-calendar/internal/hockey"
 	"github.com/jpatters/home-calendar/internal/hottub"
 	"github.com/jpatters/home-calendar/internal/ical"
@@ -31,7 +33,10 @@ type Server struct {
 	secrets  *secrets.Store
 	memories *memories.Store
 	voices   *voices.Store
-	now      func() time.Time
+	hobbies  *hobbies.Store
+	// inventing is set while a hobby is being invented.
+	inventing atomic.Bool
+	now       func() time.Time
 	// heardMu guards heard, the latest hearing not yet taken by a spoken
 	// request.
 	heardMu sync.Mutex
@@ -64,6 +69,7 @@ type Options struct {
 	Secrets  *secrets.Store
 	Memories *memories.Store
 	Voices   *voices.Store
+	Hobbies  *hobbies.Store
 	// Now is the server's clock; nil means time.Now.
 	Now func() time.Time
 	// ChatGPTIssuer is the Sign in with ChatGPT authorization server; empty
@@ -77,6 +83,9 @@ type Options struct {
 	imageGuard *ssrf.Guardian
 	// agentTimeout, when set, replaces the agent's time limit for a turn.
 	agentTimeout time.Duration
+	// hobbyEvery, when set, replaces how often the schedule checks whether
+	// a hobby is due.
+	hobbyEvery time.Duration
 }
 
 func New(ctx context.Context, o Options) (*Server, http.Handler, error) {
@@ -85,6 +94,12 @@ func New(ctx context.Context, o Options) (*Server, http.Handler, error) {
 	}
 	if o.Voices == nil {
 		return nil, nil, errors.New("server: a voice store is required")
+	}
+	if o.Hobbies == nil {
+		return nil, nil, errors.New("server: a hobby store is required")
+	}
+	if o.hobbyEvery <= 0 {
+		o.hobbyEvery = inventCheckEvery
 	}
 	if o.Now == nil {
 		o.Now = time.Now
@@ -96,6 +111,7 @@ func New(ctx context.Context, o Options) (*Server, http.Handler, error) {
 		secrets:  o.Secrets,
 		memories: o.Memories,
 		voices:   o.Voices,
+		hobbies:  o.Hobbies,
 		now:      o.Now,
 		hub:      hub,
 		rootCtx:  ctx,
@@ -146,6 +162,7 @@ func New(ctx context.Context, o Options) (*Server, http.Handler, error) {
 
 	current := cfg.Get()
 	s.applyFetcherConfig(ctx, current, false)
+	go s.scheduleHobbies(ctx, o.hobbyEvery)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/config", s.handleGetConfig)
@@ -198,6 +215,9 @@ func New(ctx context.Context, o Options) (*Server, http.Handler, error) {
 	mux.HandleFunc("POST /api/voices/{id}/merge", s.handleMergeVoice)
 	mux.HandleFunc("DELETE /api/voices/{id}", s.handleDeleteVoice)
 	mux.HandleFunc("GET /api/voices/{id}/clips/{clip}", s.handleVoiceClip)
+	mux.HandleFunc("GET /api/hobbies", s.handleListHobbies)
+	mux.HandleFunc("POST /api/hobbies/invent", s.handleInventHobby)
+	mux.HandleFunc("DELETE /api/hobbies/{id}", s.handleDeleteHobby)
 	mux.HandleFunc("DELETE /api/screen", s.handleCloseScreen)
 	mux.HandleFunc("GET /api/screen/image", s.handleScreenImage)
 	mux.HandleFunc("GET /api/ws", s.handleWS)

@@ -215,6 +215,10 @@ func normalizeAgent(cur, def types.Agent) types.Agent {
 	if cur.Model == "" {
 		cur.Model = def.Model
 	}
+	cur.HobbyModel = strings.TrimSpace(cur.HobbyModel)
+	if cur.HobbyModel == "" {
+		cur.HobbyModel = def.HobbyModel
+	}
 	if _, ok := validEfforts[cur.Effort]; !ok {
 		cur.Effort = def.Effort
 	}
