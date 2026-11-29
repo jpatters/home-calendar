@@ -62,19 +62,28 @@ func (r *Registry) params() []responses.ToolUnionParam {
 // text the model receives. Failures are for the model to explain, so they are
 // never returned as Go errors.
 func (r *Registry) call(ctx context.Context, name, args string) string {
+	out, err := r.result(ctx, name, args)
+	if err != nil {
+		return "error: " + err.Error()
+	}
+	return out
+}
+
+// result runs the named tool and returns its JSON-encoded result.
+func (r *Registry) result(ctx context.Context, name, args string) (string, error) {
 	for _, t := range r.tools {
 		if t.Name() != name {
 			continue
 		}
 		res, err := t.Call(ctx, json.RawMessage(args))
 		if err != nil {
-			return "error: " + err.Error()
+			return "", err
 		}
 		b, err := json.Marshal(res)
 		if err != nil {
-			return fmt.Sprintf("error: %s returned an unencodable result: %v", name, err)
+			return "", fmt.Errorf("%s returned an unencodable result: %v", name, err)
 		}
-		return string(b)
+		return string(b), nil
 	}
-	return fmt.Sprintf("error: there is no tool named %q", name)
+	return "", fmt.Errorf("there is no tool named %q", name)
 }
