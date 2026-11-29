@@ -53,20 +53,20 @@ func (r *Registry) params() []responses.ToolUnionParam {
 	}
 	return []responses.ToolUnionParam{{OfNamespace: &responses.NamespaceToolParam{
 		Name:        toolNamespace,
-		Description: "Tools for the family's wall calendar: calendars, scores, weather, hot tub and pool, memories, the home's devices and shared lists.",
+		Description: "Tools for the family's wall calendar: calendars, scores, weather, hot tub and pool, memories, the home's devices, shared lists and the wall display's screen.",
 		Tools:       fns,
 	}}}
 }
 
 // call runs the named tool and renders its result, or its failure, as the
-// text the model receives. Failures are for the model to explain, so they are
-// never returned as Go errors.
-func (r *Registry) call(ctx context.Context, name, args string) string {
+// text the model receives; ok reports whether it succeeded. Failures are for
+// the model to explain, so they are never returned as Go errors.
+func (r *Registry) call(ctx context.Context, name, args string) (output string, ok bool) {
 	out, err := r.result(ctx, name, args)
 	if err != nil {
-		return "error: " + err.Error()
+		return "error: " + err.Error(), false
 	}
-	return out
+	return out, true
 }
 
 // result runs the named tool and returns its JSON-encoded result.

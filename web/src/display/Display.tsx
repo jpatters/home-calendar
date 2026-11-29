@@ -27,8 +27,9 @@ import AgentPanel from "./agent/AgentPanel";
 import { converse } from "./agent/agentApi";
 import EventModal from "./EventModal";
 import DayModal from "./DayModal";
+import ScreenModal from "./ScreenModal";
 import { reloadPage } from "../browser";
-import { putLayout } from "../api";
+import { closeScreen, putLayout } from "../api";
 import { usePreservedScroll } from "./usePreservedScroll";
 import {
   applyLayout,
@@ -164,6 +165,9 @@ export default function Display({ live }: Props) {
   // Owned here rather than by the panel because dockview remounts a panel's
   // component when it is moved; the server forgets idle conversations.
   const [conversationId] = useState(newConversationId);
+  // `at` of the card this display closed, hidden locally until the server's
+  // closed frame arrives; a newer card has a different `at` and shows.
+  const [closedScreenAt, setClosedScreenAt] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
 
@@ -234,6 +238,14 @@ export default function Display({ live }: Props) {
     if (!api) return;
     buildDefaultLayout(api, ids);
     void save(null);
+  };
+
+  const screenCard = live.screen && live.screen.at !== closedScreenAt ? live.screen : null;
+
+  const dismissScreen = () => {
+    if (screenCard) setClosedScreenAt(screenCard.at);
+    // Close failures are ignored; the server's screen frames carry its state.
+    closeScreen().catch(() => {});
   };
 
   const ctx: DisplayContextValue = {
@@ -325,6 +337,10 @@ export default function Display({ live }: Props) {
             setSelectedEvent(ev);
           }}
         />
+      )}
+      {screenCard && (
+        // Keyed by `at` so a replacement card starts scrolled to the top.
+        <ScreenModal key={screenCard.at} card={screenCard} onClose={dismissScreen} />
       )}
     </DisplayContext.Provider>
   );

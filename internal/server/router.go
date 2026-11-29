@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"code.dny.dev/ssrf"
 	"github.com/jpatters/home-calendar/internal/agent"
 	"github.com/jpatters/home-calendar/internal/baseball"
 	"github.com/jpatters/home-calendar/internal/chatgpt"
@@ -47,6 +48,8 @@ type Server struct {
 	pool             *pool.Fetcher
 	hottub           *hottub.Fetcher
 	agent            *agent.Agent
+	screen           *screen
+	imageClient      *http.Client
 	hub              *Hub
 	rootCtx          context.Context
 	geocode          func(ctx context.Context, query string) ([]weather.GeoResult, error)
@@ -69,6 +72,11 @@ type Options struct {
 	// DadJokes is where Ziggy's occasional dad jokes come from (see
 	// dadjoke.DefaultURL); empty tells none.
 	DadJokes string
+	// imageGuard, when set, replaces defaultImageGuard as the image proxy's
+	// check of what it may dial, so tests can reach loopback servers.
+	imageGuard *ssrf.Guardian
+	// agentTimeout, when set, replaces the agent's time limit for a turn.
+	agentTimeout time.Duration
 }
 
 func New(ctx context.Context, o Options) (*Server, http.Handler, error) {
@@ -91,7 +99,13 @@ func New(ctx context.Context, o Options) (*Server, http.Handler, error) {
 		now:      o.Now,
 		hub:      hub,
 		rootCtx:  ctx,
+		screen:   &screen{hub: hub, now: o.Now},
 	}
+	guard := o.imageGuard
+	if guard == nil {
+		guard = defaultImageGuard
+	}
+	s.imageClient = newImageClient(guard)
 	s.ical = ical.New(func(events []types.Event) {
 		hub.Broadcast(Frame{Type: "calendar", Events: events})
 	})
@@ -128,7 +142,7 @@ func New(ctx context.Context, o Options) (*Server, http.Handler, error) {
 	stations := tide.NewDirectory(s.tide.HTTPClient(), tide.DefaultBaseURL)
 	s.stationSearch = stations.Search
 
-	s.newAgent(o.ChatGPTIssuer, o.DadJokes)
+	s.newAgent(o.ChatGPTIssuer, o.DadJokes, o.agentTimeout)
 
 	current := cfg.Get()
 	s.applyFetcherConfig(ctx, current, false)
@@ -184,6 +198,8 @@ func New(ctx context.Context, o Options) (*Server, http.Handler, error) {
 	mux.HandleFunc("POST /api/voices/{id}/merge", s.handleMergeVoice)
 	mux.HandleFunc("DELETE /api/voices/{id}", s.handleDeleteVoice)
 	mux.HandleFunc("GET /api/voices/{id}/clips/{clip}", s.handleVoiceClip)
+	mux.HandleFunc("DELETE /api/screen", s.handleCloseScreen)
+	mux.HandleFunc("GET /api/screen/image", s.handleScreenImage)
 	mux.HandleFunc("GET /api/ws", s.handleWS)
 
 	spa, err := newSPAHandler()

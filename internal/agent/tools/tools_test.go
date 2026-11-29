@@ -22,9 +22,10 @@ import (
 func TestAllOffersEveryToolWithAStrictSchema(t *testing.T) {
 	d, _ := googleDeps(t)
 	d.Memories = memoryStore(t)
+	d.Screen = &wallScreen{}
 	want := []string{
-		"control_device", "create_event", "delete_event", "forget", "get_hot_tub", "get_pool", "get_scores", "get_weather",
-		"list_devices", "list_events", "name_voice", "remember", "run_code", "set_hot_tub_target", "set_pool_target", "update_event", "update_memory",
+		"close_screen", "control_device", "create_event", "delete_event", "forget", "get_hot_tub", "get_pool", "get_scores", "get_weather",
+		"list_devices", "list_events", "name_voice", "remember", "run_code", "set_hot_tub_target", "set_pool_target", "show_on_screen", "update_event", "update_memory",
 	}
 
 	var names []string

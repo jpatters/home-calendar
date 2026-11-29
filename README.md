@@ -89,7 +89,18 @@ private network.
   of day and the current weather. Now and then (about one turn in ten, never
   in quiet hours) Ziggy ends an answer with a dad joke from
   [icanhazdadjoke.com](https://icanhazdadjoke.com). Optionally, people can tap Ziggy to type a
-  message instead of speaking.
+  message instead of speaking. Ziggy can also search the web (OpenAI's hosted
+  web search) for things that need current or outside information, saying a
+  short "let me look that up" first, and put anything long or worth reading
+  (a recipe, instructions, a list, a comparison, a schedule, pictures) on the
+  display as a large scrollable card instead of reading it out: he says one
+  short line about what's on screen. The card stays up until someone taps its
+  X, asks Ziggy to take it down, or a new card replaces it; it is kept in
+  memory only. Images on cards are fetched through the server (public web
+  addresses on ports 80 and 443 only; PNG, JPEG, GIF, WebP or AVIF up to
+  5 MB). Web search is offered with either credential: with an OpenAI API
+  key each search is billed to that account (about $10 per 1,000 searches,
+  plus the tokens the results add).
 - **Config**: single JSON file on a bind-mounted volume. The assistant's
   credentials live in a separate, private `secrets.json` next to it.
 - **Live updates**: one WebSocket (`/api/ws`), no polling.
@@ -362,6 +373,8 @@ assigns IDs, and triggers an immediate refresh.
 | PUT/DELETE | `/api/voices/{id}`        | Name (`{"name": "..."}`; a name another voice has merges the two) or delete a voice |
 | POST   | `/api/voices/{id}/merge`      | Merge a voice into another (`{"into": "<id>"}`) |
 | GET    | `/api/voices/{id}/clips/{clip}` | One of a voice's recent clips, as `audio/wav` |
+| DELETE | `/api/screen`                 | Close the card Ziggy put on the display (broadcast as a `screen` frame) |
+| GET    | `/api/screen/image?url=`      | An image for a card, fetched from a public http(s) address on port 80 or 443 (PNG, JPEG, GIF, WebP or AVIF, at most 5 MB) |
 | GET    | `/api/ws`                     | WebSocket: snapshot + live updates        |
 
 The `POST …/refresh` endpoints return `409 Conflict` when the corresponding

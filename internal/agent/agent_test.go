@@ -412,21 +412,35 @@ func functionOutputs(t *testing.T, req map[string]any) map[string]string {
 }
 
 // offeredTools returns every function tool in a request, including those
-// grouped in namespaces.
+// grouped in namespaces, leaving out hosted tools such as web_search.
 func offeredTools(req map[string]any) []map[string]any {
 	var out []map[string]any
 	tools, _ := req["tools"].([]any)
 	for _, raw := range tools {
 		tool, _ := raw.(map[string]any)
-		if tool["type"] == "namespace" {
+		switch tool["type"] {
+		case "namespace":
 			inner, _ := tool["tools"].([]any)
 			for _, r := range inner {
 				m, _ := r.(map[string]any)
 				out = append(out, m)
 			}
-			continue
+		case "function":
+			out = append(out, tool)
 		}
-		out = append(out, tool)
+	}
+	return out
+}
+
+// hostedTools returns a request's top-level tools that OpenAI runs itself.
+func hostedTools(req map[string]any) []map[string]any {
+	var out []map[string]any
+	tools, _ := req["tools"].([]any)
+	for _, raw := range tools {
+		tool, _ := raw.(map[string]any)
+		if tool["type"] != "namespace" && tool["type"] != "function" {
+			out = append(out, tool)
+		}
 	}
 	return out
 }
@@ -525,11 +539,17 @@ func TestConverseOffersRegisteredToolsAsStrictFunctionsInANamespace(t *testing.T
 
 	req := request(t, fake, 0)
 	tools, _ := req["tools"].([]any)
-	if len(tools) != 1 {
-		t.Fatalf("tools = %s, want one namespace grouping the functions", asJSON(tools))
+	var namespaces []map[string]any
+	for _, raw := range tools {
+		if tool, _ := raw.(map[string]any); tool["type"] == "namespace" {
+			namespaces = append(namespaces, tool)
+		}
 	}
-	ns, _ := tools[0].(map[string]any)
-	if ns["type"] != "namespace" || strings.TrimSpace(fmt.Sprint(ns["name"])) == "" || strings.TrimSpace(fmt.Sprint(ns["description"])) == "" {
+	if len(namespaces) != 1 || len(tools) != len(namespaces)+len(hostedTools(req)) {
+		t.Fatalf("tools = %s, want one namespace grouping the functions, beside only hosted tools", asJSON(tools))
+	}
+	ns := namespaces[0]
+	if strings.TrimSpace(fmt.Sprint(ns["name"])) == "" || strings.TrimSpace(fmt.Sprint(ns["description"])) == "" {
 		t.Errorf("tool group = %s, want a named, described namespace", asJSON(ns))
 	}
 	for _, tool := range offeredTools(req) {
