@@ -542,7 +542,7 @@ func (a *Agent) situation(now time.Time, cfg types.Config, speaker *Speaker) str
 	if inQuietHours(now, cfg.Agent.QuietStart, cfg.Agent.QuietEnd) {
 		b.WriteString(" It's the middle of the night: you were asleep and got out of bed to answer, so you're a bit sleepy and keep it extra short.")
 	} else {
-		fmt.Fprintf(&b, " Until a moment ago you were %s.", DescribeActivity(ActivityAt(now, cfg.Agent.QuietStart, cfg.Agent.QuietEnd)))
+		fmt.Fprintf(&b, " Until a moment ago you were %s.", DescribeActivity(ActivityAt(now, cfg.Agent.QuietStart, cfg.Agent.QuietEnd, nil)))
 		if a.opts.Joke != nil {
 			if joke := a.opts.Joke(); joke != "" {
 				fmt.Fprintf(&b, " If your reply answers them without asking anything back, finish it with this dad joke, keeping the punchline word for word: %s If you need to ask them something, skip the joke.", joke)

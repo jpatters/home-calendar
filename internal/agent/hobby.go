@@ -3,6 +3,7 @@ package agent
 import (
 	"fmt"
 	"hash/fnv"
+	"slices"
 	"time"
 )
 
@@ -34,47 +35,43 @@ func DescribeActivity(id string) string {
 }
 
 // ActivityAt is what Ziggy is up to at t's wall-clock time when nobody needs
-// him: one activity per quarter hour, picked by a hash of the date and quarter
-// so the display and server agree, with a hobby that would repeat the previous
-// quarter's moving on to the next. Pottering about while Biscuit runs, he
-// cheers her on. It is "" in quiet hours, when he is asleep.
-func ActivityAt(t time.Time, quietStart, quietEnd string) string {
+// him, given the ids of the hobbies he invented (oldest first): one activity
+// per quarter hour, picked by a hash of the date and quarter so the display
+// and server agree. The hash's low bits choose between pottering about and a
+// hobby, its higher bits which of the drawn and invented hobbies, and a hobby
+// that would repeat the previous quarter's moves on to the next one.
+// Pottering about while Biscuit runs, he cheers her on. It is "" in quiet
+// hours, when he is asleep.
+func ActivityAt(t time.Time, quietStart, quietEnd string, invented []string) string {
 	if inQuietHours(t, quietStart, quietEnd) {
 		return ""
 	}
 	minute := t.Hour()*60 + t.Minute()
-	planned := dayPlan(t.Format("2006-01-02"))[minute/15]
+	planned := dayPlan(t.Format("2006-01-02"), invented)[minute/15]
 	if planned == "wander" && minute%15 < biscuitRunMinutes {
 		return "cheer"
 	}
 	return planned
 }
 
-func dayPlan(date string) [96]string {
+func dayPlan(date string, invented []string) [96]string {
+	all := append(slices.Clip(hobbies), invented...)
 	var plan [96]string
 	prev := ""
 	for quarter := range plan {
 		h := fnv.New32a()
 		fmt.Fprintf(h, "%s#%d", date, quarter)
-		slot := int(h.Sum32() % 16)
+		sum := h.Sum32()
 		a := "wander"
-		if slot >= wanderSlots {
-			a = hobbies[(slot-wanderSlots)%len(hobbies)]
-		}
-		if a != "wander" && a == prev {
-			a = hobbies[(indexOf(hobbies, a)+1)%len(hobbies)]
+		if sum%16 >= wanderSlots {
+			i := int((sum >> 4) % uint32(len(all)))
+			if all[i] == prev {
+				i = (i + 1) % len(all)
+			}
+			a = all[i]
 		}
 		plan[quarter] = a
 		prev = a
 	}
 	return plan
-}
-
-func indexOf(list []string, s string) int {
-	for i, v := range list {
-		if v == s {
-			return i
-		}
-	}
-	return -1
 }

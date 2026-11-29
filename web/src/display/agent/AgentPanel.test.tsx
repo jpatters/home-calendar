@@ -381,9 +381,9 @@ describe("AgentPanel", () => {
   });
 
   test.each([
-    [new Date(2026, 6, 15, 7, 17), "reading"],
-    [new Date(2026, 6, 15, 7, 45), "playing a video game"],
-    [new Date(2026, 6, 15, 7, 31), "painting"],
+    [new Date(2026, 6, 15, 9, 3), "reading"],
+    [new Date(2026, 6, 15, 7, 33), "playing a video game"],
+    [new Date(2026, 6, 15, 7, 17), "painting"],
     [new Date(2026, 6, 15, 7, 3), "playing the guitar"],
     [new Date(2026, 6, 15, 11, 15), "cheering Biscuit on"],
   ])("keeps busy with a hobby: at %s he is %s", (now, doing) => {
@@ -393,7 +393,7 @@ describe("AgentPanel", () => {
   });
 
   test("goes back to his hobby where he left it after answering", () => {
-    vi.setSystemTime(new Date(2026, 6, 15, 7, 17));
+    vi.setSystemTime(new Date(2026, 6, 15, 9, 3));
     const position = () => character().style.left;
     const { rerender } = render(<AgentPanel agent={snapshot()} weather={null} settings={settings()} />);
     const reading = position();
@@ -408,7 +408,7 @@ describe("AgentPanel", () => {
   });
 
   test("walks over to his next hobby before starting it", () => {
-    vi.setSystemTime(new Date(2026, 6, 15, 7, 29, 30));
+    vi.setSystemTime(new Date(2026, 6, 15, 9, 14, 30));
     render(<AgentPanel agent={snapshot()} weather={null} settings={settings()} />);
     expect(screen.getByRole("img", { name: "Assistant is reading" })).toBeTruthy();
     const reading = character().style.left;
@@ -418,11 +418,11 @@ describe("AgentPanel", () => {
     expect(screen.getByRole("img", { name: "Assistant is idle" })).toBeTruthy();
 
     advance(3100);
-    expect(screen.getByRole("img", { name: "Assistant is painting" })).toBeTruthy();
+    expect(screen.getByRole("img", { name: "Assistant is playing a video game" })).toBeTruthy();
   });
 
   test("goes back to his hobby after looking out the window", () => {
-    vi.setSystemTime(new Date(2026, 6, 15, 7, 17));
+    vi.setSystemTime(new Date(2026, 6, 15, 9, 3));
     const { rerender } = render(
       <AgentPanel agent={snapshot({ state: "thinking", tool: "get_weather" })} weather={null} settings={settings()} />,
     );

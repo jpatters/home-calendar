@@ -119,7 +119,8 @@ describe("sceneFor pose", () => {
 
 // Shared with the server (internal/agent/hobby_test.go) so what Ziggy says he
 // was doing is what he was shown doing here.
-const hobbyCases: { at: string; quietStart?: string; quietEnd?: string; activity: string | null }[] = hobbyFixture;
+const hobbyCases: { at: string; quietStart?: string; quietEnd?: string; invented?: string[]; activity: string | null }[] =
+  hobbyFixture;
 
 function parseAt(s: string): Date {
   const [date, time] = s.split("T");
@@ -138,9 +139,12 @@ const HOBBIES = ["read", "game", "paint", "music"];
 describe("sceneFor activity", () => {
   test.each(hobbyCases.map((c) => [`${c.at} ${c.quietStart ?? ""}`, c] as const))("%s", (_name, c) => {
     const quiet = c.quietStart ? { quietStart: c.quietStart, quietEnd: c.quietEnd } : {};
-    const scene = sceneFor(input({ now: parseAt(c.at), ...quiet }));
+    const scene = sceneFor(input({ now: parseAt(c.at), invented: c.invented, ...quiet }));
     expect(scene.activity).toBe(c.activity);
-    if (c.activity !== null) expect(scene.pose).toBe(c.activity === "wander" ? "idle" : c.activity);
+    if (c.activity !== null) {
+      const drawn = [...HOBBIES, "cheer"].includes(c.activity);
+      expect(scene.pose).toBe(c.activity === "wander" ? "idle" : drawn ? c.activity : "invented");
+    }
   });
 
   test("Ziggy spends most of the day on his hobbies, and gets to every one of them", () => {
@@ -173,8 +177,14 @@ describe("sceneFor activity", () => {
     }
   });
 
+  test("invented hobbies join the drawn ones in the rotation", () => {
+    const invented = ["i1", "i2"];
+    const done = awakeMinutes(2026, 7, 15).map((now) => sceneFor(input({ now, invented })).activity);
+    for (const a of [...HOBBIES, ...invented]) expect(done).toContain(a);
+  });
+
   test("a turn interrupts a hobby, which is still under way afterwards", () => {
-    const reading = at(2026, 7, 15, 7, 17);
+    const reading = at(2026, 7, 15, 9, 3);
     for (const [agentState, pose] of [["thinking", "think"], ["talking", "talk"], ["error", "confused"]] as const) {
       const scene = sceneFor(input({ now: reading, agentState }));
       expect(scene.pose).toBe(pose);

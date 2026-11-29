@@ -17,8 +17,9 @@ const hobbyFixture = "../../web/src/display/agent/hobbies.fixture.json"
 type hobbyCase struct {
 	At         string  `json:"at"`
 	QuietStart string  `json:"quietStart"`
-	QuietEnd   string  `json:"quietEnd"`
-	Activity   *string `json:"activity"`
+	QuietEnd   string   `json:"quietEnd"`
+	Invented   []string `json:"invented"`
+	Activity   *string  `json:"activity"`
 }
 
 func hobbyCases(t *testing.T) []hobbyCase {
@@ -49,16 +50,16 @@ func TestActivityMatchesTheDisplaysSchedule(t *testing.T) {
 			if tc.Activity != nil {
 				want = *tc.Activity
 			}
-			if got := agent.ActivityAt(at, start, end); got != want {
+			if got := agent.ActivityAt(at, start, end, tc.Invented); got != want {
 				t.Errorf("ActivityAt(%s) = %q, want %q", tc.At, got, want)
 			}
 		})
 	}
 }
 
-func TestEveryActivityHasADescription(t *testing.T) {
+func TestEveryDrawnActivityHasADescription(t *testing.T) {
 	for _, tc := range hobbyCases(t) {
-		if tc.Activity != nil && agent.DescribeActivity(*tc.Activity) == "" {
+		if tc.Activity != nil && tc.Invented == nil && agent.DescribeActivity(*tc.Activity) == "" {
 			t.Errorf("activity %q has no description", *tc.Activity)
 		}
 	}
@@ -88,7 +89,7 @@ func TestZiggyHasNoHobbyToMentionInQuietHours(t *testing.T) {
 
 	turn := contentText(inputItems(request(t, fake, 0))[1]["content"])
 	for _, tc := range hobbyCases(t) {
-		if tc.Activity != nil && strings.Contains(turn, agent.DescribeActivity(*tc.Activity)) {
+		if tc.Activity != nil && tc.Invented == nil && strings.Contains(turn, agent.DescribeActivity(*tc.Activity)) {
 			t.Errorf("turn begins %q, want no hobby while Ziggy was asleep", turn)
 		}
 	}
