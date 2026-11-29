@@ -2,11 +2,12 @@ import { useEffect, useState, type KeyboardEvent } from "react";
 import type { Agent, AgentSnapshot, AgentState, WeatherSnapshot } from "../../types";
 import PixelSprite from "./PixelSprite";
 import { sceneFor, type Pose } from "./scene";
-import { CHAR_H, CHAR_W, SLEEP_VISIBLE_ROWS, composeCharacter, type Face } from "./sprites/character";
+import { CHAR_H, CHAR_W, SLEEP_VISIBLE_ROWS, composeCharacter, type Face, type Hold } from "./sprites/character";
 import {
   ROOM_H,
   ROOM_W,
   BEDSIDE_X,
+  HOBBY_X,
   LOOKOUT_X,
   SLEEP_X,
   SLEEP_Y,
@@ -35,6 +36,8 @@ const WALK_MS = 3000;
 const FOLLOW_UP_MS = 10000;
 /** How long Ziggy stands at the bedside after getting up, before walking off. */
 const RISE_MS = 50;
+/** How far in front of where he stands Ziggy sits, so he's on the rug. */
+const SIT_DROP = 5;
 const SEND_FAILED_REPLY = "I couldn't reach the server. Try again.";
 
 type Speech = Pick<AgentSnapshot, "state" | "reply" | "at" | "spoken">;
@@ -47,7 +50,18 @@ const POSE_LABEL: Record<Pose, string> = {
   listen: "waiting for an answer",
   sleep: "sleeping",
   confused: "confused",
+  read: "reading",
+  game: "playing a video game",
+  paint: "painting",
+  music: "playing the guitar",
+  cheer: "cheering Biscuit on",
 };
+
+function holdFor(pose: Pose): Hold | undefined {
+  return pose === "read" || pose === "game" || pose === "paint" || pose === "music" || pose === "cheer"
+    ? pose
+    : undefined;
+}
 
 // Talking and apologizing after an error both "speak" the reply: the bubble
 // stays up long enough to read it, then the assistant goes back to idle.
@@ -80,9 +94,16 @@ function faceFor(pose: Pose, frame: number): Face {
       return "confused";
     case "sleep":
       return "sleep";
+    case "cheer":
+      return "talk";
     default:
       return frame % 18 >= 16 ? "blink" : "idle";
   }
+}
+
+/** How much of the current quarter hour has gone, 0-1. */
+function quarterDone(d: Date): number {
+  return ((d.getMinutes() % 15) * 60 + d.getSeconds()) / (15 * 60);
 }
 
 function pct(n: number, of: number): string {
@@ -129,7 +150,7 @@ export default function AgentPanel({ agent, weather, settings, onSend }: Props) 
   // After looking out the window Ziggy stays there to give the answer, and
   // leaves once the turn is over.
   if (scene.pose === "lookout" && !atWindow) setAtWindow(true);
-  if (atWindow && (scene.pose === "idle" || scene.pose === "sleep")) setAtWindow(false);
+  if (atWindow && (scene.pose === "idle" || scene.pose === "sleep" || holdFor(scene.pose))) setAtWindow(false);
 
   // Going to sleep, Ziggy walks to the bedside first and gets into bed once
   // he's there; getting up, he appears at the bedside and walks from there.
@@ -171,6 +192,28 @@ export default function AgentPanel({ agent, weather, settings, onSend }: Props) 
     return () => clearInterval(id);
   }, [scene.pose]);
 
+  // Where Ziggy is while awake: at the window after looking out, at his
+  // activity's spot (where he also answers when a turn interrupts it), else
+  // wandering. Moving somewhere new is a walk, and he only takes up a hobby
+  // once he's there.
+  const awakeX =
+    bed !== "up"
+      ? BEDSIDE_X
+      : atWindow || scene.pose === "lookout"
+        ? LOOKOUT_X
+        : scene.activity !== null && scene.activity !== "wander"
+          ? HOBBY_X[scene.activity]
+          : Math.round(WANDER_MIN_X + wander * (WANDER_MAX_X - WANDER_MIN_X));
+  const [place, setPlace] = useState({ x: awakeX, arrived: true });
+  if (place.x !== awakeX) setPlace({ x: awakeX, arrived: false });
+  useEffect(() => {
+    if (place.arrived) return;
+    const id = setTimeout(() => setPlace((p) => ({ ...p, arrived: true })), WALK_MS);
+    return () => clearTimeout(id);
+  }, [place]);
+  const hold = place.arrived ? holdFor(scene.pose) : undefined;
+  const pose: Pose = holdFor(scene.pose) && !hold ? "idle" : scene.pose;
+
   const send = () => {
     const text = draft.trim();
     if (!text) return;
@@ -187,23 +230,21 @@ export default function AgentPanel({ agent, weather, settings, onSend }: Props) 
 
   const goingToBed = scene.pose === "sleep" && bed !== "inBed";
   const sleeping = scene.pose === "sleep" && !goingToBed;
-  const sprite = composeCharacter(scene.outfit, faceFor(goingToBed ? "idle" : scene.pose, frame));
+  const sprite = composeCharacter(scene.outfit, faceFor(goingToBed ? "idle" : pose, frame), hold, frame);
   const grid = sleeping ? sprite.grid.slice(0, SLEEP_VISIBLE_ROWS) : sprite.grid;
-  const charX = sleeping
-    ? SLEEP_X
-    : goingToBed || bed === "rising"
-      ? BEDSIDE_X
-      : atWindow || scene.pose === "lookout"
-        ? LOOKOUT_X
-        : Math.round(WANDER_MIN_X + wander * (WANDER_MAX_X - WANDER_MIN_X));
-  const charY = sleeping ? SLEEP_Y : STAND_Y;
-  const charH = sleeping ? SLEEP_VISIBLE_ROWS : CHAR_H;
+  const charX = sleeping ? SLEEP_X : awakeX;
+  const charH = sleeping ? SLEEP_VISIBLE_ROWS : grid.length;
+  // Sitting, he's down on the rug; cheering, he hops.
+  const charY = sleeping
+    ? SLEEP_Y
+    : STAND_Y + (CHAR_H - charH) + (charH < CHAR_H ? SIT_DROP : 0) - (hold === "cheer" && frame % 4 < 2 ? 1 : 0);
   const rects = roomRects({
     sky: scene.sky,
     conditions: scene.conditions,
     biscuit: scene.biscuit,
     tick: frame,
     blanket: scene.outfit === "christmas" ? "#2e8b57" : "#5b7fd6",
+    easel: scene.activity === "paint" ? quarterDone(new Date(now)) : undefined,
   });
 
   const bubble =
@@ -212,7 +253,7 @@ export default function AgentPanel({ agent, weather, settings, onSend }: Props) 
   const character = (
     <svg
       role="img"
-      aria-label={`Assistant is ${goingToBed ? "going to bed" : POSE_LABEL[scene.pose]}`}
+      aria-label={`Assistant is ${goingToBed ? "going to bed" : POSE_LABEL[pose]}`}
       viewBox={`0 0 ${CHAR_W} ${charH}`}
       className="agent-character-sprite"
     >

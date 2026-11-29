@@ -14,6 +14,8 @@ export const WANDER_MAX_X = 56;
 export const BEDSIDE_X = 58;
 /** Where Ziggy stands to look out the window. */
 export const LOOKOUT_X = 17;
+/** Where Ziggy sits, stands or plays for each thing he does when nobody needs him. */
+export const HOBBY_X = { read: 40, game: 56, paint: 15, music: 28, cheer: BEDSIDE_X } as const;
 /** Top-left of Ziggy's head on the pillow when asleep. */
 export const SLEEP_X = 82;
 export const SLEEP_Y = 31;
@@ -33,7 +35,22 @@ export interface RoomInput {
   biscuit: Biscuit;
   tick: number;
   blanket: string;
+  /** While Ziggy paints, his easel stands by the window; how much of the picture is done, 0-1. */
+  easel?: number;
 }
+
+// The picture on the easel, painted column by column: sky, sun, a green hill.
+const PICTURE = [
+  "ssssssssss",
+  "ssssssyyss",
+  "ssssssyyss",
+  "ssssssssss",
+  "ssssgggsss",
+  "sggggggggs",
+  "gggggggggg",
+  "gggggggggg",
+];
+const PICTURE_COLORS: Record<string, string> = { s: "#7cc8f5", y: "#ffd84a", g: "#5cae5c" };
 
 const INK = "#2b2233";
 const FRAME = "#f7f3ee";
@@ -66,7 +83,7 @@ function mix(a: string, b: string, t: number): string {
   return `#${((ch(16) << 16) | (ch(8) << 8) | ch(0)).toString(16).padStart(6, "0")}`;
 }
 
-export function roomRects({ sky, conditions, biscuit, tick, blanket }: RoomInput): Rect[] {
+export function roomRects({ sky, conditions, biscuit, tick, blanket, easel }: RoomInput): Rect[] {
   const out: Rect[] = [];
   const px = (x: number, y: number, w: number, h: number, fill: string, opacity?: number) =>
     out.push({ x, y, w, h, fill, opacity });
@@ -235,6 +252,22 @@ export function roomRects({ sky, conditions, biscuit, tick, blanket }: RoomInput
     px(gx + 18, gy + 7, 2, 1, "#fff3e0");
     px(gx + 18, gy + 6, 1, 1, INK);
     px(gx + 16, gy + 5, 1, 1, "#f5a3c0");
+  }
+
+  // easel by the window, in front of the wall
+  if (easel !== undefined) {
+    const ex = 3;
+    const ey = 30;
+    px(ex + 1, ey + 10, 1, FLOOR_Y + 2 - (ey + 10), "#7a4a2a");
+    px(ex + 10, ey + 10, 1, FLOOR_Y + 2 - (ey + 10), "#7a4a2a");
+    px(ex + 1, ey + 17, 10, 1, "#7a4a2a");
+    px(ex, ey + 10, 12, 1, "#5c3820");
+    px(ex, ey, 12, 10, "#ffffff");
+    outline(ex, ey, 12, 10);
+    const done = Math.ceil(Math.min(1, Math.max(0, easel)) * PICTURE[0].length);
+    PICTURE.forEach((row, r) =>
+      [...row].forEach((ch, c) => c < done && px(ex + 1 + c, ey + 1 + r, 1, 1, PICTURE_COLORS[ch])),
+    );
   }
 
   return out;
