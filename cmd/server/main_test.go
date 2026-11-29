@@ -105,8 +105,8 @@ func TestStartupOpensTheHobbiesBesideTheConfig(t *testing.T) {
 	if err != nil {
 		t.Fatalf("openStores: %v", err)
 	}
-	if err := st.hobbies.MarkAttempt(time.Now()); err != nil {
-		t.Fatalf("MarkAttempt: %v", err)
+	if err := st.hobbies.MarkFailure(time.Now()); err != nil {
+		t.Fatalf("MarkFailure: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "hobbies.json")); err != nil {
 		t.Errorf("hobbies.json not saved beside config.json: %v", err)

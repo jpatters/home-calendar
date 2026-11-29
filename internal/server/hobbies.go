@@ -21,10 +21,10 @@ const (
 	// due.
 	inventCheckEvery = 30 * time.Minute
 	// inventAfter is how old the newest invented hobby must be before
-	// another is invented on schedule.
+	// another is invented on schedule once Ziggy has a full set.
 	inventAfter = 7 * 24 * time.Hour
-	// inventRetryAfter is how long after a scheduled attempt the next may be
-	// made, so a failure is tried again the next night, not every check.
+	// inventRetryAfter is how long after a failed attempt the schedule tries
+	// again, so a broken model isn't asked at every check.
 	inventRetryAfter = 20 * time.Hour
 )
 
@@ -90,36 +90,44 @@ func (s *Server) scheduleHobbies(ctx context.Context, every time.Duration) {
 	}
 }
 
-// inventIfDue invents a hobby when Ziggy is on and set up, it's quiet hours,
-// the newest invented hobby is at least inventAfter old (or there is none),
-// and the last scheduled attempt was over inventRetryAfter ago. The attempt
-// is recorded first, so a failure waits for the next night.
+// inventIfDue fills Ziggy's set of invented hobbies when he has fewer than
+// hobbies.Max, one after another, and once it's full invents one more in
+// quiet hours when the newest is at least inventAfter old, which retires the
+// oldest. It needs Ziggy switched on and set up, and waits inventRetryAfter
+// after a failure so a broken model isn't asked at every check.
 func (s *Server) inventIfDue(ctx context.Context) {
 	if !s.inventing.CompareAndSwap(false, true) {
 		return
 	}
 	defer s.inventing.Store(false)
+	for ctx.Err() == nil && s.inventDue() {
+		h, err := s.inventHobby(ctx)
+		if ctx.Err() != nil {
+			return
+		}
+		if err != nil {
+			log.Printf("hobbies: inventing on schedule failed: %v", err)
+			if err := s.hobbies.MarkFailure(s.now()); err != nil {
+				log.Printf("hobbies: recording the failure: %v", err)
+			}
+			return
+		}
+		log.Printf("hobbies: Ziggy invented %q (%s)", h.Name, h.ID)
+	}
+}
+
+func (s *Server) inventDue() bool {
 	cfg := s.cfg.Get()
 	now := s.now()
-	if !cfg.Agent.Enabled || !s.agent.Snapshot().Ready || !agent.InQuietHours(now.In(time.Local), cfg.Agent.QuietStart, cfg.Agent.QuietEnd) {
-		return
+	if !cfg.Agent.Enabled || !s.agent.Snapshot().Ready || now.Sub(s.hobbies.LastFailure()) <= inventRetryAfter {
+		return false
 	}
-	if list := s.hobbies.List(); len(list) > 0 && now.Sub(list[len(list)-1].Created) < inventAfter {
-		return
+	list := s.hobbies.List()
+	if len(list) < hobbies.Max {
+		return true
 	}
-	if now.Sub(s.hobbies.LastAttempt()) <= inventRetryAfter {
-		return
-	}
-	if err := s.hobbies.MarkAttempt(now); err != nil {
-		log.Printf("hobbies: inventing on schedule skipped: %v", err)
-		return
-	}
-	h, err := s.inventHobby(ctx)
-	if err != nil {
-		log.Printf("hobbies: inventing on schedule failed: %v", err)
-		return
-	}
-	log.Printf("hobbies: Ziggy invented %q (%s) overnight", h.Name, h.ID)
+	return agent.InQuietHours(now.In(time.Local), cfg.Agent.QuietStart, cfg.Agent.QuietEnd) &&
+		now.Sub(list[len(list)-1].Created) >= inventAfter
 }
 
 // inventHobby has Ziggy invent a hobby, keeps it and broadcasts the change.

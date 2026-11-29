@@ -134,7 +134,7 @@ func oneLine(s string) string {
 type fileData struct {
 	Hobbies     []types.InventedHobby `json:"hobbies"`
 	NextID      int                   `json:"nextId"`
-	LastAttempt time.Time             `json:"lastAttempt"`
+	LastFailure time.Time             `json:"lastFailure"`
 }
 
 // Store holds the invented hobbies, saved to its file after every change.
@@ -217,18 +217,18 @@ func (s *Store) Delete(id string) error {
 	})
 }
 
-// LastAttempt is when inventing a hobby was last tried on schedule; zero
-// when never.
-func (s *Store) LastAttempt() time.Time {
+// LastFailure is when inventing a hobby on schedule last failed; zero when
+// never.
+func (s *Store) LastFailure() time.Time {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.data.LastAttempt
+	return s.data.LastFailure
 }
 
-// MarkAttempt records that inventing a hobby was tried at t.
-func (s *Store) MarkAttempt(t time.Time) error {
+// MarkFailure records that inventing a hobby on schedule failed at t.
+func (s *Store) MarkFailure(t time.Time) error {
 	return s.update(func(d *fileData) error {
-		d.LastAttempt = t.UTC()
+		d.LastFailure = t.UTC()
 		return nil
 	})
 }

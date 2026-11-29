@@ -84,8 +84,8 @@ export default function HobbiesPanel() {
         <h2>Hobbies</h2>
       </div>
       <div className="hint">
-        Besides his drawn hobbies, Ziggy invents a new one about once a week overnight and draws it himself. He keeps
-        the newest six.
+        Besides his drawn hobbies, Ziggy invents six of his own and draws them himself, replacing any you delete. Then
+        he invents a new one about once a week overnight, which retires the oldest.
       </div>
       {loadFailed && <div className="error">Couldn't load Ziggy's hobbies.</div>}
       {newestFirst && newestFirst.length === 0 && <div className="hint">Ziggy hasn't invented any hobbies yet.</div>}

@@ -43,20 +43,23 @@ type Server struct {
 	heard   *hearing
 	chatgpt *chatgpt.Client
 	// credMu serializes rebuilding the agent's capabilities.
-	credMu           sync.Mutex
-	ical             *ical.Fetcher
-	weather          *weather.Fetcher
-	snowday          *snowday.Fetcher
-	tide             *tide.Fetcher
-	baseball         *baseball.Fetcher
-	hockey           *hockey.Fetcher
-	pool             *pool.Fetcher
-	hottub           *hottub.Fetcher
-	agent            *agent.Agent
-	screen           *screen
-	imageClient      *http.Client
-	hub              *Hub
-	rootCtx          context.Context
+	credMu      sync.Mutex
+	ical        *ical.Fetcher
+	weather     *weather.Fetcher
+	snowday     *snowday.Fetcher
+	tide        *tide.Fetcher
+	baseball    *baseball.Fetcher
+	hockey      *hockey.Fetcher
+	pool        *pool.Fetcher
+	hottub      *hottub.Fetcher
+	agent       *agent.Agent
+	screen      *screen
+	imageClient *http.Client
+	hub         *Hub
+	rootCtx     context.Context
+	// stopHobbies ends the hobby schedule; hobbiesStopped closes once it has.
+	stopHobbies      context.CancelFunc
+	hobbiesStopped   chan struct{}
 	geocode          func(ctx context.Context, query string) ([]weather.GeoResult, error)
 	teamSearch       func(ctx context.Context, query string) ([]baseball.TeamResult, error)
 	hockeyTeamSearch func(ctx context.Context, query string) ([]hockey.TeamResult, error)
@@ -162,7 +165,13 @@ func New(ctx context.Context, o Options) (*Server, http.Handler, error) {
 
 	current := cfg.Get()
 	s.applyFetcherConfig(ctx, current, false)
-	go s.scheduleHobbies(ctx, o.hobbyEvery)
+	hobbyCtx, stopHobbies := context.WithCancel(ctx)
+	s.stopHobbies = stopHobbies
+	s.hobbiesStopped = make(chan struct{})
+	go func() {
+		defer close(s.hobbiesStopped)
+		s.scheduleHobbies(hobbyCtx, o.hobbyEvery)
+	}()
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/config", s.handleGetConfig)
@@ -233,6 +242,8 @@ func New(ctx context.Context, o Options) (*Server, http.Handler, error) {
 
 // Shutdown stops background fetchers.
 func (s *Server) Shutdown() {
+	s.stopHobbies()
+	<-s.hobbiesStopped
 	s.ical.Stop()
 	s.weather.Stop()
 	s.snowday.Stop()

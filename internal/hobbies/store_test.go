@@ -77,8 +77,8 @@ func TestAMissingFileMeansNoHobbiesAndNoAttempt(t *testing.T) {
 	if got := s.List(); got == nil || len(got) != 0 {
 		t.Errorf("List = %#v, want an empty list", got)
 	}
-	if !s.LastAttempt().IsZero() {
-		t.Errorf("LastAttempt = %v, want never", s.LastAttempt())
+	if !s.LastFailure().IsZero() {
+		t.Errorf("LastFailure = %v, want never", s.LastFailure())
 	}
 }
 
@@ -179,15 +179,15 @@ func TestNameAndDoingAreKeptOnOneLine(t *testing.T) {
 	}
 }
 
-func TestTheLastAttemptIsRememberedAcrossReopening(t *testing.T) {
+func TestTheLastFailureIsRememberedAcrossReopening(t *testing.T) {
 	dir := t.TempDir()
 	at := time.Date(2026, 11, 29, 3, 0, 0, 0, time.UTC)
-	if err := open(t, dir).MarkAttempt(at); err != nil {
-		t.Fatalf("MarkAttempt: %v", err)
+	if err := open(t, dir).MarkFailure(at); err != nil {
+		t.Fatalf("MarkFailure: %v", err)
 	}
 
-	if got := open(t, dir).LastAttempt(); !got.Equal(at) {
-		t.Errorf("LastAttempt = %v, want %v", got, at)
+	if got := open(t, dir).LastFailure(); !got.Equal(at) {
+		t.Errorf("LastFailure = %v, want %v", got, at)
 	}
 }
 

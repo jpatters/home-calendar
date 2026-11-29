@@ -50,6 +50,7 @@ func newFakeHobbyModel(t *testing.T, reply string) *fakeHobbyModel {
 		json.Unmarshal(raw, &body)
 		f.mu.Lock()
 		f.bodies = append(f.bodies, body)
+		n := len(f.bodies)
 		hold := f.hold
 		f.mu.Unlock()
 		f.arrived <- struct{}{}
@@ -65,6 +66,11 @@ func newFakeHobbyModel(t *testing.T, reply string) *fakeHobbyModel {
 			w.WriteHeader(http.StatusBadRequest)
 			io.WriteString(w, `{"error":{"message":"secret upstream detail","type":"invalid_request_error"}}`)
 			return
+		}
+		// Each later drawing is named apart, as a real model's would be.
+		reply := reply
+		if n > 1 {
+			reply = strings.Replace(reply, `"name":"Juggling"`, fmt.Sprintf(`"name":"Juggling %d"`, n), 1)
 		}
 		final := fmt.Sprintf(`{"id":"resp_1","object":"response","created_at":1764200000,"status":"completed","model":"gpt-test","output":[{"type":"message","id":"msg_1","role":"assistant","status":"completed","content":[{"type":"output_text","text":%q,"annotations":[]}]}]}`, reply)
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -318,38 +324,52 @@ func TestInventedHobbiesStayOutOfTheConfig(t *testing.T) {
 	}
 }
 
-func TestZiggyInventsAHobbyOvernightWhenNoneIsRecent(t *testing.T) {
+func sixHobbies(newest time.Time) []types.InventedHobby {
+	var six []types.InventedHobby
+	for i := range 6 {
+		six = append(six, seededHobby(fmt.Sprintf("i%d", i+1), fmt.Sprintf("Hobby %d", i+1), newest.Add(time.Duration(i-5)*time.Hour)))
+	}
+	return six
+}
+
+func TestZiggyFillsHisSetOfHobbiesAtOnceAndThenInventsOneAWeekOvernight(t *testing.T) {
 	week := 7 * 24 * time.Hour
+	midday := threeAM.Add(9 * time.Hour)
 	cases := []struct {
-		name    string
-		now     time.Time
-		seeded  []types.InventedHobby
-		attempt time.Time
-		want    bool
+		name   string
+		now    time.Time
+		seeded []types.InventedHobby
+		failed time.Time
+		want   int
 	}{
-		{name: "none yet, at night", now: threeAM, want: true},
-		{name: "none yet, by day", now: threeAM.Add(11 * time.Hour)},
-		{name: "newest a week old", now: threeAM, seeded: []types.InventedHobby{seededHobby("i1", "Knitting", threeAM.Add(-week))}, want: true},
-		{name: "newest under a week old", now: threeAM, seeded: []types.InventedHobby{seededHobby("i1", "Knitting", threeAM.Add(-week+time.Hour))}},
-		{name: "tried 19 hours ago", now: threeAM, attempt: threeAM.Add(-19 * time.Hour)},
-		{name: "tried 21 hours ago", now: threeAM, attempt: threeAM.Add(-21 * time.Hour), want: true},
+		{name: "none yet, by day: fills all six", now: midday, want: 6},
+		{name: "none yet, at night: fills all six", now: threeAM, want: 6},
+		{name: "five, by day: one more", now: midday, seeded: sixHobbies(midday)[:5], want: 6},
+		{name: "six, by day", now: midday, seeded: sixHobbies(midday.Add(-week)), want: 6},
+		{name: "six, at night, newest a week old: a new one retires the oldest", now: threeAM, seeded: sixHobbies(threeAM.Add(-week)), want: 6},
+		{name: "six, at night, newest under a week old", now: threeAM, seeded: sixHobbies(threeAM.Add(-week + time.Hour)), want: 6},
+		{name: "failed 19 hours ago", now: midday, failed: midday.Add(-19 * time.Hour), want: 0},
+		{name: "failed 21 hours ago", now: midday, failed: midday.Add(-21 * time.Hour), want: 6},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			model := newFakeHobbyModel(t, beanbagDrawing)
 			h := newHobbyApp(t, "sk-test", model.URL, tc.now, 0, tc.seeded...)
-			if !tc.attempt.IsZero() {
-				h.hobbies.MarkAttempt(tc.attempt)
+			if !tc.failed.IsZero() {
+				h.hobbies.MarkFailure(tc.failed)
 			}
 
 			h.srv.inventIfDue(context.Background())
 
-			invented := len(h.hobbies.List()) > len(tc.seeded)
-			if invented != tc.want {
-				t.Errorf("invented = %v, want %v", invented, tc.want)
+			if got := len(h.hobbies.List()); got != tc.want {
+				t.Errorf("Ziggy has %d hobbies, want %d", got, tc.want)
 			}
-			if tc.want && !h.hobbies.LastAttempt().Equal(tc.now) {
-				t.Errorf("LastAttempt = %v, want %v", h.hobbies.LastAttempt(), tc.now)
+			wantAsked := tc.want - len(tc.seeded)
+			if strings.HasPrefix(tc.name, "six, at night, newest a week old") {
+				wantAsked = 1
+			}
+			if n := len(model.requests()); n != wantAsked {
+				t.Errorf("model asked %d times, want %d", n, wantAsked)
 			}
 		})
 	}
@@ -371,7 +391,7 @@ func TestZiggyInventsNothingOvernightWhenNotSetUpOrSwitchedOff(t *testing.T) {
 	}
 }
 
-func TestAFailedOvernightInventionIsNotRetriedStraightAway(t *testing.T) {
+func TestAFailedInventionIsNotRetriedStraightAway(t *testing.T) {
 	model := newFakeHobbyModel(t, "")
 	h := newHobbyApp(t, "sk-test", model.URL, threeAM, 0)
 
@@ -380,9 +400,6 @@ func TestAFailedOvernightInventionIsNotRetriedStraightAway(t *testing.T) {
 
 	if n := len(model.requests()); n != 1 {
 		t.Errorf("model received %d requests, want one attempt", n)
-	}
-	if !h.hobbies.LastAttempt().Equal(threeAM) {
-		t.Errorf("LastAttempt = %v, want the failed attempt", h.hobbies.LastAttempt())
 	}
 }
 
