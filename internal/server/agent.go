@@ -5,11 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/jpatters/home-calendar/internal/homeassistant"
-	"github.com/jpatters/home-calendar/internal/reminders"
 	"log"
 	"net/http"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/jpatters/home-calendar/internal/agent"
@@ -17,6 +16,8 @@ import (
 	"github.com/jpatters/home-calendar/internal/chatgpt"
 	"github.com/jpatters/home-calendar/internal/dadjoke"
 	"github.com/jpatters/home-calendar/internal/gcal"
+	"github.com/jpatters/home-calendar/internal/homeassistant"
+	"github.com/jpatters/home-calendar/internal/reminders"
 	"github.com/jpatters/home-calendar/internal/types"
 )
 
@@ -30,8 +31,9 @@ const agentDisabledReply = "I'm switched off right now. You can turn me on in th
 // newAgent builds Ziggy and the Sign in with ChatGPT client. Credentials
 // come from the secrets store (where env vars override stored values) and are
 // re-read by refreshAgent whenever they change, so admin edits take effect
-// without a restart. Dad jokes come from jokesURL, when set.
-func (s *Server) newAgent(issuer, jokesURL string) {
+// without a restart. Dad jokes come from jokesURL, when set; timeout, when
+// set, limits each turn instead of the agent's default.
+func (s *Server) newAgent(issuer, jokesURL string, timeout time.Duration) {
 	s.chatgpt = chatgpt.New(chatgpt.Options{
 		Issuer:   issuer,
 		Secrets:  s.secrets,
@@ -48,7 +50,8 @@ func (s *Server) newAgent(issuer, jokesURL string) {
 		OnState: func(snap *types.AgentSnapshot) {
 			s.hub.Broadcast(Frame{Type: "agent", Agent: snap})
 		},
-		Joke: joke,
+		Joke:    joke,
+		Timeout: timeout,
 	})
 	s.refreshAgent()
 }
@@ -69,6 +72,7 @@ func (s *Server) refreshAgent() {
 		Pool:     s.pool,
 		Memories: s.memories,
 		Voices:   s.voices,
+		Screen:   s.screen,
 	}
 	if client := s.googleCalendarClient(); client != nil {
 		deps.Calendar = client

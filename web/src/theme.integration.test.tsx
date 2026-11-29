@@ -23,6 +23,7 @@ function buildLive(theme: Config["display"]["theme"], mode: Config["display"]["m
     pool: null,
     hottub: null,
     agent: null,
+    screen: null,
     weather,
     config: {
       calendars: [],
@@ -143,6 +144,7 @@ describe("useTheme", () => {
       pool: null,
       hottub: null,
       agent: null,
+      screen: null,
     };
     render(<Harness live={live} />);
     expect(document.documentElement.dataset.palette).toBeUndefined();

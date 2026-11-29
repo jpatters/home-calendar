@@ -1,0 +1,93 @@
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { act, cleanup, renderHook } from "@testing-library/react";
+import { useLiveData } from "./useLiveData";
+import type { ScreenCard } from "./types";
+
+class FakeWebSocket {
+  static last: FakeWebSocket | null = null;
+  onopen: (() => void) | null = null;
+  onmessage: ((ev: { data: string }) => void) | null = null;
+  onclose: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  constructor(public url: string) {
+    FakeWebSocket.last = this;
+  }
+  close() {}
+  receive(frame: object) {
+    act(() => this.onmessage?.({ data: JSON.stringify(frame) }));
+  }
+}
+
+beforeEach(() => {
+  vi.stubGlobal("WebSocket", FakeWebSocket);
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  FakeWebSocket.last = null;
+});
+
+const card: ScreenCard = {
+  title: "White cake",
+  markdown: "- flour",
+  source: "https://example.com/cake",
+  at: "2026-11-29T15:00:00Z",
+};
+
+function snapshot(extra: object = {}) {
+  return { type: "snapshot", config: null, events: [], weather: null, ...extra };
+}
+
+describe("useLiveData screen card", () => {
+  test("starts with no card", () => {
+    const { result } = renderHook(() => useLiveData());
+    expect(result.current.screen).toBeNull();
+  });
+
+  test("takes the card from a snapshot frame", () => {
+    const { result } = renderHook(() => useLiveData());
+    FakeWebSocket.last!.receive(snapshot({ screen: card }));
+    expect(result.current.screen).toEqual(card);
+  });
+
+  test("a snapshot frame without a card clears it", () => {
+    const { result } = renderHook(() => useLiveData());
+    FakeWebSocket.last!.receive(snapshot({ screen: card }));
+    FakeWebSocket.last!.receive(snapshot());
+    expect(result.current.screen).toBeNull();
+  });
+
+  test("a screen frame shows a card and an empty screen frame closes it", () => {
+    const { result } = renderHook(() => useLiveData());
+    FakeWebSocket.last!.receive(snapshot());
+    FakeWebSocket.last!.receive({ type: "screen", screen: card });
+    expect(result.current.screen).toEqual(card);
+    FakeWebSocket.last!.receive({ type: "screen" });
+    expect(result.current.screen).toBeNull();
+  });
+
+  test("a reconnect whose snapshot has no card clears it", () => {
+    vi.useFakeTimers();
+    try {
+      const { result } = renderHook(() => useLiveData());
+      const first = FakeWebSocket.last!;
+      first.receive(snapshot({ screen: card }));
+      act(() => first.onclose?.());
+      act(() => vi.advanceTimersByTime(1000));
+      const second = FakeWebSocket.last!;
+      expect(second).not.toBe(first);
+      second.receive(snapshot());
+      expect(result.current.screen).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("other frames leave the card alone", () => {
+    const { result } = renderHook(() => useLiveData());
+    FakeWebSocket.last!.receive(snapshot({ screen: card }));
+    FakeWebSocket.last!.receive({ type: "agent", agent: null });
+    expect(result.current.screen).toEqual(card);
+  });
+});

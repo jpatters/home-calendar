@@ -7,6 +7,7 @@ import type {
   HockeySnapshot,
   HotTubSnapshot,
   PoolSnapshot,
+  ScreenCard,
   SnowDaySnapshot,
   TideSnapshot,
   WSFrame,
@@ -26,6 +27,7 @@ export interface LiveData {
   pool: PoolSnapshot | null;
   hottub: HotTubSnapshot | null;
   agent: AgentSnapshot | null;
+  screen: ScreenCard | null;
 }
 
 const INITIAL: LiveData = {
@@ -41,6 +43,7 @@ const INITIAL: LiveData = {
   pool: null,
   hottub: null,
   agent: null,
+  screen: null,
 };
 
 export function useLiveData(): LiveData {
@@ -87,6 +90,7 @@ export function useLiveData(): LiveData {
                 pool: frame.pool ?? null,
                 hottub: frame.hottub ?? null,
                 agent: frame.agent ?? null,
+                screen: frame.screen ?? null,
               };
             case "calendar":
               return { ...s, events: frame.events ?? [] };
@@ -106,6 +110,8 @@ export function useLiveData(): LiveData {
               return { ...s, hottub: frame.hottub ?? null };
             case "agent":
               return { ...s, agent: frame.agent ?? null };
+            case "screen":
+              return { ...s, screen: frame.screen ?? null };
             case "config":
               return { ...s, config: frame.config };
             default:

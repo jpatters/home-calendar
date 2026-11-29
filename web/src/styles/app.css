@@ -889,6 +889,117 @@ button.hottub-widget:focus-visible { outline: 2px solid var(--accent); outline-o
 .event-location { margin-top: 8px; }
 .event-desc { margin-top: 12px; white-space: pre-wrap; color: var(--fg-muted); }
 
+/* -------- screen card (Ziggy's show_on_screen) -------- */
+.modal-backdrop.screen-backdrop {
+  z-index: 15;
+  padding: 2vh 2vw;
+}
+.modal.screen-modal {
+  width: 96vw;
+  height: 94vh;
+  max-height: none;
+}
+.screen-header {
+  padding: 12px 16px 12px 32px;
+  background: var(--bg-surface);
+}
+.screen-header h2 {
+  font-size: clamp(1.5rem, 1rem + 1.6vw, 2.4rem);
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.close-btn.screen-close {
+  min-width: 72px;
+  min-height: 72px;
+  font-size: 2.75rem;
+  color: var(--fg);
+  border-radius: 12px;
+}
+.screen-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  padding: 8px clamp(20px, 4vw, 64px) 32px;
+  font-size: 1.35rem;
+  line-height: 1.6;
+  color: var(--fg);
+}
+.screen-body > * { max-width: 70rem; }
+.screen-body h1,
+.screen-body h2,
+.screen-body h3,
+.screen-body h4 {
+  color: var(--accent);
+  line-height: 1.25;
+  margin: 1.2em 0 0.4em;
+}
+.screen-body h1 { font-size: 2rem; }
+.screen-body h2 { font-size: 1.7rem; }
+.screen-body h3 { font-size: 1.45rem; }
+.screen-body h4 { font-size: 1.3rem; }
+.screen-body > :first-child { margin-top: 0.6em; }
+.screen-body p { margin: 0.6em 0; }
+.screen-body ul,
+.screen-body ol { margin: 0.5em 0; padding-left: 1.6em; }
+.screen-body li { margin: 0.3em 0; }
+.screen-body li::marker { color: var(--accent); }
+.screen-body blockquote {
+  margin: 0.8em 0;
+  padding: 0.2em 1em;
+  border-left: 4px solid var(--accent);
+  color: var(--fg-muted);
+}
+.screen-body code {
+  font-size: 0.9em;
+  background: var(--bg-hover);
+  border-radius: 4px;
+  padding: 0.1em 0.3em;
+}
+.screen-body hr { border: none; border-top: 1px solid var(--border); margin: 1.2em 0; }
+.screen-link { color: var(--accent); }
+.screen-image {
+  display: block;
+  max-width: 100%;
+  max-height: 50vh;
+  border-radius: 12px;
+  margin: 0.8em 0;
+}
+.screen-table-wrap {
+  overflow-x: auto;
+  margin: 0.8em 0;
+}
+.screen-table-wrap table { border-collapse: collapse; min-width: 50%; }
+.screen-table-wrap th,
+.screen-table-wrap td {
+  border-bottom: 1px solid var(--border);
+  padding: 0.4em 1em 0.4em 0;
+  text-align: left;
+  vertical-align: top;
+}
+.screen-table-wrap th { color: var(--fg-muted); font-weight: 600; }
+@media (min-width: 900px) {
+  .screen-body ul.screen-list-columns { columns: 2; column-gap: 3rem; }
+  /* Padding, not margin: a column drops the top margin of the item it starts
+     with, which would set the second column higher than the first. */
+  .screen-body ul.screen-list-columns > li { break-inside: avoid; margin: 0; padding: 0.15em 0; }
+}
+.screen-footer {
+  padding: 10px 32px;
+  border-top: 1px solid var(--border);
+  color: var(--fg-muted);
+  font-size: 1rem;
+}
+@media (max-width: 600px) {
+  .modal-backdrop.screen-backdrop { padding: 8px; }
+  .modal.screen-modal { width: 100%; height: 100%; }
+  .screen-header { padding-left: 16px; }
+  .screen-body { font-size: 1.15rem; }
+  .screen-footer { padding: 8px 16px; }
+}
+
 .day-modal .event-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 4px; }
 .event-row {
   display: grid;

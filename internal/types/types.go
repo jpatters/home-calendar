@@ -358,3 +358,13 @@ func DefaultConfig() Config {
 		},
 	}
 }
+
+// ScreenCard is what Ziggy has put on the wall display's screen: markdown
+// under a title, with the web page it mainly came from, if any. It is held
+// in memory only.
+type ScreenCard struct {
+	Title    string    `json:"title"`
+	Markdown string    `json:"markdown"`
+	Source   string    `json:"source,omitempty"`
+	At       time.Time `json:"at"`
+}

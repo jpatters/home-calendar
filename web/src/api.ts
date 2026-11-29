@@ -69,6 +69,15 @@ export async function refreshHotTub(): Promise<void> {
   await fetch("/api/hottub/refresh", { method: "POST" });
 }
 
+export async function closeScreen(): Promise<void> {
+  const res = await fetch("/api/screen", { method: "DELETE" });
+  if (!res.ok) throw new Error(`DELETE /api/screen ${res.status}`);
+}
+
+export function screenImageUrl(url: string): string {
+  return `/api/screen/image?url=${encodeURIComponent(url)}`;
+}
+
 export async function setHotTubTarget(targetF: number): Promise<HotTubSnapshot> {
   const res = await fetch("/api/hottub/target", {
     method: "POST",

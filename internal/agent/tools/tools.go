@@ -65,12 +65,14 @@ type Deps struct {
 	Home     HomeControl
 	// Lists, when set, reaches the household's Apple Reminders lists.
 	Lists ListsControl
+	// Screen, when set, is the card shown on the wall display.
+	Screen Screen
 }
 
 // All returns every tool, in the order they are offered to the model. The
 // calendar write tools are left out when there is no Google client, and the
-// list tools when Reminders isn't connected, so the model never offers
-// changes it cannot make.
+// list tools when Reminders isn't connected, and the screen tools when there
+// is no screen, so the model never offers changes it cannot make.
 func All(d Deps) []agent.Tool {
 	if d.Location == nil {
 		d.Location = time.Local
@@ -101,6 +103,9 @@ func All(d Deps) []agent.Tool {
 	)
 	if d.Lists != nil {
 		all = append(all, getLists(d), addToList(d), checkOff(d))
+	}
+	if d.Screen != nil {
+		all = append(all, showOnScreen(d), closeScreen(d))
 	}
 	return append(all, RunCode(lookups(all), runCodeTimeout))
 }

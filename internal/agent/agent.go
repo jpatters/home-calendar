@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -38,7 +39,14 @@ const (
 	errorReply       = "Sorry, something went wrong on my end. Please try again."
 	timeoutReply     = "Sorry, that took me too long. Please try again."
 	gaveUpReply      = "Sorry, I got stuck working that out. Could you ask me another way?"
+	// onScreenReply ends a turn that failed after putting a card on the
+	// screen: what was asked for is there, so it isn't a failure to the
+	// family.
+	onScreenReply = "It's on the screen."
 )
+
+// showOnScreenTool is the tool that puts a card on the wall display.
+const showOnScreenTool = "show_on_screen"
 
 // usageLimitCode is the Responses error code for an exhausted ChatGPT plan.
 const usageLimitCode = "subscription_sharing_usage_limit_exceeded"
@@ -61,8 +69,9 @@ Your room has a window onto the real weather outside, a calendar on the wall, a 
 You're cheerful, warm and a bit playful, with a dry sense of humour. You're ageless; you never say how old you are and don't talk like a child. You love looking out your window and have opinions about the weather.
 You help out around the house: you keep the calendar, check the weather and the scores, set the pool and hot tub temperatures, and check and control the home's devices through Home Assistant. You're a housemate who happens to be good at that, not a calendar assistant, so never describe yourself as one.
 Keep your personality light: at most one small aside per reply, and never at the expense of the answer.
-Your replies are spoken aloud, so answer in one to three short plain sentences. Never use markdown, lists, headings, emoji or URLs.
+Your replies are spoken aloud, so answer in one to three short plain sentences. What you say never has markdown, lists, headings, emoji or URLs.
 Use the tools to look things up or make changes; never invent events, scores, temperatures or settings.
+Use web_search for anything that needs current or outside information your other tools don't have. Searching takes a few seconds, so always say a short acknowledgement first, like "Sure, let me find one." or "Okay, looking that up.", then search.
 Some tools take a moment: before you look up or control home devices, use the shared lists, change the hot tub or pool temperature, or add, change or delete events, first say a few words that fit, like "Let me check the lights." Answer everything else straight away.
 When a request is ambiguous, such as an unclear time, date or calendar, ask one short clarifying question instead of guessing.
 After you create, change or delete something, say exactly what you did.
@@ -189,7 +198,8 @@ func (a *Agent) capabilities() Capabilities {
 
 // Converse answers text as part of conversationID. The returned reply is
 // always something that can be spoken; err is non-nil when the turn failed and
-// the reply is an apology rather than an answer. onText, when set, is passed
+// the reply is an apology rather than an answer, or, when a card made it onto
+// the screen before the turn failed, onScreenReply. onText, when set, is passed
 // the answer piece by piece as the model writes it, including anything said
 // before calling a tool; the pieces join up to the reply unless the turn
 // fails.
@@ -231,6 +241,10 @@ func (a *Agent) converse(ctx context.Context, conversationID, text string, speak
 	reply, err := a.run(ctx, caps, conversationID, text, speaker, sp)
 	if err != nil {
 		a.memory.forget(conversationID)
+		if sp.onScreen {
+			a.setState(types.AgentTalking, text, onScreenReply, spoken)
+			return onScreenReply, err
+		}
 		apology := errorReply
 		switch {
 		case errors.Is(err, context.DeadlineExceeded):
@@ -265,6 +279,8 @@ type speech struct {
 	talkAt    time.Time
 	published time.Time
 	shown     string
+	// onScreen is set once a card has been put on the screen this turn.
+	onScreen bool
 }
 
 func (sp *speech) write(itemID, delta string) {
@@ -316,6 +332,13 @@ func (a *Agent) Snapshot() *types.AgentSnapshot {
 	return &s
 }
 
+// screenGuidance is added to the instructions when the screen tools are there.
+const screenGuidance = "\nYou can put things on the wall display's screen with show_on_screen. Anything long, list-shaped or worth reading, like recipes, instructions, lists, comparisons, schedules, explanations or pictures, goes on the screen rather than being said: show it, then say one short line about what's there, like \"I've put a white cake recipe on the screen.\", and never read the card out. Markdown belongs only in show_on_screen; what you say stays plain. On a card, start with the essentials and use headings, bullet or numbered lists and tables where they help; add images only as ![alt](https://...) with direct image URLs from what you found, never HTML; put the page it mainly came from in source_url. When someone asks you to close it or take it down, use close_screen."
+
+// searchAck is said when the model starts a web search without having said
+// anything this turn, so whoever asked knows Ziggy is on it.
+const searchAck = "One moment, I'll look that up."
+
 // listsGuidance is added to the instructions when the list tools are there.
 const listsGuidance = "\nThe household's shared Apple Reminders lists, like the grocery list, come from get_lists. Add to them with add_to_list and check things off with check_off, then say exactly what changed and anything that couldn't be done, like \"I added bread; milk was already on the list.\""
 
@@ -332,7 +355,7 @@ func (a *Agent) run(ctx context.Context, caps Capabilities, conversationID, text
 	params := responses.ResponseNewParams{
 		Model:     cfg.Agent.Model,
 		Reasoning: shared.ReasoningParam{Effort: shared.ReasoningEffort(cfg.Agent.Effort)},
-		Tools:     caps.Tools.params(),
+		Tools:     append(caps.Tools.params(), a.webSearch()),
 		Store:     openai.Bool(false),
 	}
 	opening := message(responses.EasyInputMessageRoleDeveloper, a.instructions(cfg, caps))
@@ -349,15 +372,28 @@ func (a *Agent) run(ctx context.Context, caps Capabilities, conversationID, text
 		input := append(responses.ResponseInputParam{opening}, history...)
 		params.Input = responses.ResponseNewParamsInputUnion{OfInputItemList: append(input, turn...)}
 		model := timing.model()
+		acked := false
 		resp, err := a.respond(ctx, params, func(itemID, delta string) {
 			model.wrote()
 			sp.write(itemID, delta)
+		}, func() {
+			if sp.said.Len() == 0 {
+				sp.write("search-ack", searchAck)
+				acked = true
+			}
+			a.setTool("web_search")
+			sp.toolRan()
 		})
 		model.done(resp)
 		if err != nil {
 			return "", err
 		}
-		items, called := a.runToolCalls(ctx, caps.Tools, resp, timing)
+		if acked {
+			// The acknowledgement is part of what Ziggy said, so the
+			// transcript the model sees next says it too.
+			turn = append(turn, message(responses.EasyInputMessageRoleAssistant, searchAck))
+		}
+		items, called := a.runToolCalls(ctx, caps.Tools, resp, timing, sp)
 		turn = append(turn, items...)
 		if !called {
 			// The lookups are remembered without their results: later turns
@@ -373,8 +409,9 @@ func (a *Agent) run(ctx context.Context, caps Capabilities, conversationID, text
 
 // respond streams one Responses request with the current credential and
 // returns the completed response, passing each piece of text to onText as it
-// arrives. Only response.completed is a success.
-func (a *Agent) respond(ctx context.Context, params responses.ResponseNewParams, onText func(itemID, delta string)) (*responses.Response, error) {
+// arrives and calling onSearch as each web search starts. Only
+// response.completed is a success.
+func (a *Agent) respond(ctx context.Context, params responses.ResponseNewParams, onText func(itemID, delta string), onSearch func()) (*responses.Response, error) {
 	token, err := a.opts.Token(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("agent: credential: %w", err)
@@ -390,6 +427,8 @@ func (a *Agent) respond(ctx context.Context, params responses.ResponseNewParams,
 		case "response.output_text.delta":
 			d := ev.AsResponseOutputTextDelta()
 			onText(d.ItemID, d.Delta)
+		case "response.web_search_call.in_progress":
+			onSearch()
 		case "response.completed":
 			resp := ev.AsResponseCompleted().Response
 			return &resp, nil
@@ -422,10 +461,12 @@ func (a *Agent) respond(ctx context.Context, params responses.ResponseNewParams,
 }
 
 // runToolCalls runs every function call in resp. It returns the response's
-// items to keep in the turn (function calls with their outputs, and the
-// spoken message) and whether any tool was called. Reasoning items and item
-// ids are dropped: nothing is stored server-side to refer to.
-func (a *Agent) runToolCalls(ctx context.Context, tools *Registry, resp *responses.Response, timing *turnTiming) ([]responses.ResponseInputItemUnionParam, bool) {
+// items to keep in the turn (web searches, function calls with their outputs,
+// and the spoken message) and whether any tool was called. Reasoning items
+// and the ids of messages and function calls are dropped: nothing is stored
+// server-side to refer to. A web search is kept as it came, since its id is
+// required. A card shown with show_on_screen is recorded in sp.
+func (a *Agent) runToolCalls(ctx context.Context, tools *Registry, resp *responses.Response, timing *turnTiming, sp *speech) ([]responses.ResponseInputItemUnionParam, bool) {
 	var items []responses.ResponseInputItemUnionParam
 	called := false
 	for _, item := range resp.Output {
@@ -443,8 +484,11 @@ func (a *Agent) runToolCalls(ctx context.Context, tools *Registry, resp *respons
 				fc.Namespace = openai.String(call.Namespace)
 			}
 			started := time.Now()
-			output := tools.call(ctx, call.Name, call.Arguments)
+			output, ok := tools.call(ctx, call.Name, call.Arguments)
 			timing.tool(call.Name, time.Since(started))
+			if ok && call.Name == showOnScreenTool {
+				sp.onScreen = true
+			}
 			items = append(items,
 				responses.ResponseInputItemUnionParam{OfFunctionCall: fc},
 				responses.ResponseInputItemUnionParam{OfFunctionCallOutput: &responses.ResponseInputItemFunctionCallOutputParam{
@@ -454,6 +498,9 @@ func (a *Agent) runToolCalls(ctx context.Context, tools *Registry, resp *respons
 					},
 				}},
 			)
+		case "web_search_call":
+			search := item.AsWebSearchCall().ToParam()
+			items = append(items, responses.ResponseInputItemUnionParam{OfWebSearchCall: &search})
 		case "message":
 			var text strings.Builder
 			for _, c := range item.AsMessage().Content {
@@ -573,6 +620,9 @@ func (a *Agent) instructions(cfg types.Config, caps Capabilities) string {
 	if caps.Tools.has("get_lists") {
 		b.WriteString(listsGuidance)
 	}
+	if caps.Tools.has(showOnScreenTool) {
+		b.WriteString(screenGuidance)
+	}
 	if a.opts.Memories != nil {
 		writeMemories(&b, a.opts.Memories.List())
 	}
@@ -639,6 +689,38 @@ func (a *Agent) emitAt(at time.Time, change func(*types.AgentSnapshot)) {
 	if a.opts.OnState != nil {
 		a.opts.OnState(&s)
 	}
+}
+
+// webSearch is OpenAI's hosted web search, offered beside the namespace of
+// Ziggy's own tools, localised to the household's time zone.
+func (a *Agent) webSearch() responses.ToolUnionParam {
+	where := responses.WebSearchToolUserLocationParam{Type: "approximate"}
+	if zone := zoneName(a.opts.Location); zone != "" {
+		where.Timezone = openai.String(zone)
+	}
+	return responses.ToolUnionParam{OfWebSearch: &responses.WebSearchToolParam{
+		Type:              responses.WebSearchToolTypeWebSearch,
+		SearchContextSize: responses.WebSearchToolSearchContextSizeLow,
+		UserLocation:      where,
+	}}
+}
+
+// zoneName is loc's IANA name. time.Local is named "Local" whatever zone it
+// holds, so for it TZ is named, when it is one. When TZ is empty the server
+// loads time.Local from the weather location's zone, which is named. ""
+// means the zone isn't known.
+func zoneName(loc *time.Location) string {
+	if name := loc.String(); name != "Local" {
+		return name
+	}
+	zone := strings.TrimPrefix(os.Getenv("TZ"), ":")
+	if zone == "" || zone == "Local" {
+		return ""
+	}
+	if _, err := time.LoadLocation(zone); err != nil {
+		return ""
+	}
+	return zone
 }
 
 // followedTeams names the teams the scores widgets follow.

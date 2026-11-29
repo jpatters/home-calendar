@@ -36,6 +36,7 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 		Pool:     s.pool.Snapshot(),
 		HotTub:   s.hottub.Snapshot(),
 		Agent:    s.agent.Snapshot(),
+		Screen:   s.screen.Current(),
 	}
 	if data, err := json.Marshal(snap); err == nil {
 		if err := conn.Write(r.Context(), websocket.MessageText, data); err != nil {

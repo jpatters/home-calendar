@@ -98,5 +98,6 @@ export function buildLive(config: Config): LiveData {
     pool: null,
     hottub: null,
     agent: null,
+    screen: null,
   };
 }

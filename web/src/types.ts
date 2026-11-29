@@ -322,6 +322,15 @@ export interface AgentAuth {
   warning?: string;
 }
 
+/** Something Ziggy has put up on the wall display to read. */
+export interface ScreenCard {
+  title: string;
+  markdown: string;
+  /** URL of the page the card came from. */
+  source?: string;
+  at: string;
+}
+
 export type WSFrame =
   | {
       type: "snapshot";
@@ -335,6 +344,7 @@ export type WSFrame =
       pool: PoolSnapshot | null;
       hottub: HotTubSnapshot | null;
       agent: AgentSnapshot | null;
+      screen?: ScreenCard;
     }
   | { type: "calendar"; events: CalendarEvent[] }
   | { type: "weather"; weather: WeatherSnapshot | null }
@@ -345,4 +355,5 @@ export type WSFrame =
   | { type: "pool"; pool: PoolSnapshot | null }
   | { type: "hottub"; hottub: HotTubSnapshot | null }
   | { type: "agent"; agent: AgentSnapshot | null }
+  | { type: "screen"; screen?: ScreenCard }
   | { type: "config"; config: Config };
