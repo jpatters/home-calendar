@@ -49,6 +49,11 @@ func (g *sounds) toward(e []float32, c float64, away ...[]float32) []float32 {
 		for _, q := range basis {
 			v = sub(v, q, dot(v, q))
 		}
+		// A vector already in the span (such as e repeated in away) adds
+		// nothing, and normalising what's left would divide by about zero.
+		if math.Sqrt(dot(v, v)) < 1e-6 {
+			continue
+		}
 		basis = append(basis, unit(v))
 	}
 	w := make([]float64, dim)
