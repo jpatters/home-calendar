@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { sceneFor, type SceneInput } from "./scene";
 import type { WeatherSnapshot } from "../../types";
 import outfitFixture from "./outfits.fixture.json";
+import hobbyFixture from "./hobbies.fixture.json";
 
 function at(y: number, mo: number, d: number, h = 12, mi = 0): Date {
   return new Date(y, mo - 1, d, h, mi);
@@ -75,10 +76,10 @@ describe("sceneFor outfit", () => {
 
 describe("sceneFor pose", () => {
   test.each([
-    ["idle at noon", "idle", at(2026, 7, 15, 12), "idle"],
+    ["idle while pottering about", "idle", at(2026, 7, 15, 8, 6), "idle"],
     ["idle at 23:30 sleeps (quiet hours wrap midnight)", "idle", at(2026, 7, 15, 23, 30), "sleep"],
     ["idle at 03:00 sleeps", "idle", at(2026, 7, 15, 3), "sleep"],
-    ["idle at 07:00 is awake (quiet end is exclusive)", "idle", at(2026, 7, 15, 7), "idle"],
+    ["idle at 07:00 is awake (quiet end is exclusive)", "idle", at(2026, 7, 15, 7), "music"],
     ["idle at 22:00 sleeps (quiet start is inclusive)", "idle", at(2026, 7, 15, 22), "sleep"],
     ["thinking at noon", "thinking", at(2026, 7, 15, 12), "think"],
     ["talking at noon", "talking", at(2026, 7, 15, 12), "talk"],
@@ -111,8 +112,75 @@ describe("sceneFor pose", () => {
   test("quiet hours that do not wrap midnight", () => {
     const base = { quietStart: "13:00", quietEnd: "15:00" };
     expect(sceneFor(input({ ...base, now: at(2026, 7, 15, 14) })).pose).toBe("sleep");
-    expect(sceneFor(input({ ...base, now: at(2026, 7, 15, 12) })).pose).toBe("idle");
-    expect(sceneFor(input({ ...base, now: at(2026, 7, 15, 23, 30) })).pose).toBe("idle");
+    expect(sceneFor(input({ ...base, now: at(2026, 7, 15, 12) })).pose).not.toBe("sleep");
+    expect(sceneFor(input({ ...base, now: at(2026, 7, 15, 23, 30) })).pose).not.toBe("sleep");
+  });
+});
+
+// Shared with the server (internal/agent/hobby_test.go) so what Ziggy says he
+// was doing is what he was shown doing here.
+const hobbyCases: { at: string; quietStart?: string; quietEnd?: string; activity: string | null }[] = hobbyFixture;
+
+function parseAt(s: string): Date {
+  const [date, time] = s.split("T");
+  const [y, mo, d] = date.split("-").map(Number);
+  const [h, mi] = time.split(":").map(Number);
+  return at(y, mo, d, h, mi);
+}
+
+/** Every minute Ziggy is up on a day with the default quiet hours. */
+function awakeMinutes(y: number, mo: number, d: number): Date[] {
+  return Array.from({ length: 15 * 60 }, (_, i) => at(y, mo, d, 7, i));
+}
+
+const HOBBIES = ["read", "game", "paint", "music"];
+
+describe("sceneFor activity", () => {
+  test.each(hobbyCases.map((c) => [`${c.at} ${c.quietStart ?? ""}`, c] as const))("%s", (_name, c) => {
+    const quiet = c.quietStart ? { quietStart: c.quietStart, quietEnd: c.quietEnd } : {};
+    const scene = sceneFor(input({ now: parseAt(c.at), ...quiet }));
+    expect(scene.activity).toBe(c.activity);
+    if (c.activity !== null) expect(scene.pose).toBe(c.activity === "wander" ? "idle" : c.activity);
+  });
+
+  test("Ziggy spends most of the day on his hobbies, and gets to every one of them", () => {
+    for (const [y, mo, d] of [[2026, 7, 15], [2026, 11, 29], [2027, 1, 1], [2027, 6, 3]] as const) {
+      const done = awakeMinutes(y, mo, d).map((now) => sceneFor(input({ now })).activity);
+      const busy = done.filter((a) => a !== null && HOBBIES.includes(a)).length;
+      expect(busy / done.length).toBeGreaterThan(0.6);
+      for (const a of [...HOBBIES, "wander", "cheer"]) expect(done).toContain(a);
+    }
+  });
+
+  test("Ziggy does each hobby for a quarter hour and never twice in a row", () => {
+    const quarters = awakeMinutes(2026, 7, 15)
+      .filter((now) => now.getMinutes() % 15 === 7)
+      .map((now) => sceneFor(input({ now })).activity);
+    quarters.forEach((a, i) => {
+      if (i > 0 && a !== null && HOBBIES.includes(a)) expect(a).not.toBe(quarters[i - 1]);
+    });
+    for (const now of awakeMinutes(2026, 7, 15)) {
+      const a = sceneFor(input({ now })).activity;
+      const quarterStart = new Date(now.getFullYear(), now.getMonth(), now.getDate(), now.getHours(), now.getMinutes() - (now.getMinutes() % 15));
+      if (a !== null && HOBBIES.includes(a)) expect(sceneFor(input({ now: quarterStart })).activity).toBe(a);
+    }
+  });
+
+  test("Ziggy cheers Biscuit on only while she's running on her wheel", () => {
+    for (const now of awakeMinutes(2026, 7, 15)) {
+      const scene = sceneFor(input({ now }));
+      if (scene.activity === "cheer") expect(scene.biscuit).toBe("wheel");
+    }
+  });
+
+  test("a turn interrupts a hobby, which is still under way afterwards", () => {
+    const reading = at(2026, 7, 15, 7, 17);
+    for (const [agentState, pose] of [["thinking", "think"], ["talking", "talk"], ["error", "confused"]] as const) {
+      const scene = sceneFor(input({ now: reading, agentState }));
+      expect(scene.pose).toBe(pose);
+      expect(scene.activity).toBe("read");
+    }
+    expect(sceneFor(input({ now: reading, awaitingReply: true })).pose).toBe("listen");
   });
 });
 

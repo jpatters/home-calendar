@@ -1,10 +1,12 @@
 // Ziggy's sprite data. Every grid is 16 wide x 28 tall, one char per pixel,
 // "." transparent. Rows 0-3 are headroom for hats; the head starts at row 4.
 // Outfits recolor the shirt (t), pants (p) and shoes (b) and add overlays.
-import type { OutfitId } from "../scene";
+import type { Hobby, OutfitId } from "../scene";
 
 export const CHAR_W = 16;
 export const CHAR_H = 28;
+/** Rows of the grid when Ziggy sits cross-legged on the floor. */
+export const SIT_H = 25;
 /** Rows of the grid that show above the blanket when Ziggy is in bed. */
 export const SLEEP_VISIBLE_ROWS = 12;
 
@@ -22,6 +24,10 @@ const BASE_PALETTE: Record<string, string> = {
   o: "#e8772e",
   q: "#f5a3c0",
   v: "#7b55c7",
+  // props
+  B: "#4f86c6",
+  x: "#9aa0ab",
+  n: "#8e5c3a",
 };
 
 const BODY = [
@@ -55,7 +61,78 @@ const BODY = [
   "...kkkkkkkkkk...",
 ];
 
+// Cross-legged on the floor: the body down to the waist, then folded legs.
+const SIT = [
+  ...BODY.slice(0, 22),
+  "..kppppppppppk..",
+  ".kppbbppppbbppk.",
+  ".kkkkkkkkkkkkkk.",
+];
+
+// Both arms in the air.
+const CHEER = [
+  ...BODY.slice(0, 10),
+  "s.kssksssskssk.s",
+  "t.kcssssssssck.t",
+  "t.ksssskkssssk.t",
+  "tk.kssssssssk.kt",
+  ".tk.kkkkkkkk.kt.",
+  "..tk..kssk..kt..",
+  "...kttttttttk...",
+  "..kttttttttttk..",
+  "..kttttttttttk..",
+  "..kttttttttttk..",
+  "..kttttttttttk..",
+  ...BODY.slice(21),
+];
+
 type Layer = Record<number, string>;
+
+/** What Ziggy is doing with his hands: a hobby, or cheering Biscuit on. */
+export type Hold = Hobby | "cheer";
+
+// Props held in front of him, per hobby, in a few animation frames. `Z` is a
+// game screen and `R` paint on the brush; both change colour as he plays.
+const PROPS: Record<Hobby, Layer[]> = {
+  read: [
+    { 19: "..kwwwwkkwwwwk..", 20: ".skwxxwkkwxxwks.", 21: ".kBwwwwkkwwwwBk.", 22: ".kBBBBBBBBBBBBk." },
+    { 19: "..kwwwwkkwwwwk..", 20: ".skwxxwkkwwwwks.", 21: ".kBwwwwkkwxxwBk.", 22: ".kBBBBBBBBBBBBk." },
+  ],
+  game: [{ 19: "...skkkkkkkks...", 20: "...skZZZZZZks...", 21: "...kxyxxxxrxk..." }],
+  paint: [
+    { 16: "R...............", 17: ".n..............", 18: "..n.............", 19: "..sn............" },
+    { 17: "R...............", 18: ".n..............", 19: "..n.............", 20: "..sn............" },
+  ],
+  music: [
+    {
+      14: ".............nn.",
+      15: "............n...",
+      16: "...........n....",
+      17: "..........n.....",
+      18: "...kook..n......",
+      19: "..koooookn......",
+      20: ".koookooooks....",
+      21: ".kooooooook.....",
+      22: "..koooook.......",
+      23: "...kkkkk........",
+    },
+    {
+      14: ".............nn.",
+      15: "............n...",
+      16: "...........n....",
+      17: "..........n.....",
+      18: "...kook..n......",
+      19: "..koooookn.s....",
+      20: ".koookooook.....",
+      21: ".kooooooook.....",
+      22: "..koooook.......",
+      23: "...kkkkk........",
+    },
+  ],
+};
+
+const GAME_SCREEN = ["#7fe07f", "#6fb6ff", "#ffd84a", "#ff8a65"];
+const PAINT = ["#d83b3b", "#4f86c6", "#2e8b57", "#f2c14e"];
 
 export type Face = "idle" | "blink" | "talk" | "think" | "confused" | "sleep" | "back";
 
@@ -142,17 +219,38 @@ function overlay(rows: string[], layer: Layer): void {
   }
 }
 
-export function composeCharacter(outfitId: OutfitId, face: Face): CharacterSprite {
+/** Frames each step of a hobby's animation lasts, at the panel's 200 ms frame. */
+const PROP_FRAMES: Record<Hobby, number> = { read: 15, game: 2, paint: 3, music: 1 };
+
+/**
+ * Ziggy in an outfit with a face; holding something (`hold`), his body and
+ * props follow it, animated by `frame`.
+ */
+export function composeCharacter(outfitId: OutfitId, face: Face, hold?: Hold, frame = 0): CharacterSprite {
   const outfit = OUTFITS[outfitId];
-  const grid = BODY.slice();
+  const grid = (hold === "read" || hold === "game" ? SIT : hold === "cheer" ? CHEER : BODY).slice();
   overlay(grid, FACES[face]);
+  // Sitting folds the legs away, so only the upper body's marks show.
+  const lastRow = grid.length === SIT_H ? 21 : grid.length - 1;
   for (const mark of outfit.marks ?? []) {
     if (face === "back" && FRONT_MARKS.has(mark)) continue;
-    overlay(grid, MARKS[mark]);
+    overlay(grid, Object.fromEntries(Object.entries(MARKS[mark]).filter(([row]) => Number(row) <= lastRow)));
+  }
+  if (hold && hold !== "cheer") {
+    const frames = PROPS[hold];
+    overlay(grid, frames[Math.floor(frame / PROP_FRAMES[hold]) % frames.length]);
   }
   if (outfit.hat) overlay(grid, HATS[outfit.hat]);
+  const step = Math.floor(frame / 5);
   return {
     grid,
-    palette: { ...BASE_PALETTE, t: outfit.shirt, p: outfit.pants, b: outfit.shoes },
+    palette: {
+      ...BASE_PALETTE,
+      t: outfit.shirt,
+      p: outfit.pants,
+      b: outfit.shoes,
+      Z: GAME_SCREEN[step % GAME_SCREEN.length],
+      R: PAINT[Math.floor(step / 6) % PAINT.length],
+    },
   };
 }

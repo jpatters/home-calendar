@@ -1,6 +1,13 @@
 import type { AgentState, WeatherSnapshot } from "../../types";
 
-export type Pose = "idle" | "think" | "lookout" | "talk" | "listen" | "sleep" | "confused";
+/** A hobby Ziggy keeps himself busy with when nobody needs him. */
+export type Hobby = "read" | "game" | "paint" | "music";
+/**
+ * What Ziggy is up to when nobody needs him: a hobby, pottering about
+ * (`wander`), or cheering Biscuit on while she runs (`cheer`).
+ */
+export type Activity = Hobby | "wander" | "cheer";
+export type Pose = "idle" | "think" | "lookout" | "talk" | "listen" | "sleep" | "confused" | Hobby | "cheer";
 export type Sky = "day" | "dusk" | "night";
 /** What Biscuit the hamster is doing. */
 export type Biscuit = "nap" | "wheel";
@@ -38,6 +45,8 @@ export interface Scene {
   sky: Sky;
   conditions: Conditions;
   biscuit: Biscuit;
+  /** What Ziggy is up to, even while a turn interrupts it; null in quiet hours. */
+  activity: Activity | null;
 }
 
 /** Easter Sunday (Gregorian) via the anonymous Meeus/Jones/Butcher algorithm. */
@@ -125,12 +134,57 @@ function inQuietHours(minute: number, start: number, end: number): boolean {
   return minute >= start || minute < end;
 }
 
-function poseFor(state: AgentState, tool: string | undefined, awaitingReply: boolean, quiet: boolean): Pose {
+function poseFor(state: AgentState, tool: string | undefined, awaitingReply: boolean, activity: Activity | null): Pose {
   if (state === "thinking") return tool === "get_weather" ? "lookout" : "think";
   if (state === "talking") return "talk";
   if (state === "error") return "confused";
   if (awaitingReply) return "listen";
-  return quiet ? "sleep" : "idle";
+  if (activity === null) return "sleep";
+  return activity === "wander" ? "idle" : activity;
+}
+
+const HOBBIES: Hobby[] = ["read", "game", "paint", "music"];
+/** Of every 16 quarter hours, about this many are spent pottering about. */
+const WANDER_SLOTS = 4;
+
+function fnv1a(s: string): number {
+  let h = 0x811c9dc5;
+  for (const byte of new TextEncoder().encode(s)) {
+    h ^= byte;
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h;
+}
+
+const dayPlans = new Map<string, Activity[]>();
+
+// One activity per quarter hour, the same on every display and on the server
+// (internal/agent/hobby.go): a hash of the date and quarter picks a hobby or a
+// wander, and a hobby that would repeat the previous quarter's moves on to the
+// next hobby.
+function dayPlan(date: string): Activity[] {
+  let plan = dayPlans.get(date);
+  if (!plan) {
+    plan = [];
+    let prev: Activity | undefined;
+    for (let quarter = 0; quarter < 96; quarter++) {
+      const slot = fnv1a(`${date}#${quarter}`) % 16;
+      let a: Activity = slot < WANDER_SLOTS ? "wander" : HOBBIES[(slot - WANDER_SLOTS) % HOBBIES.length];
+      if (a !== "wander" && a === prev) a = HOBBIES[(HOBBIES.indexOf(a) + 1) % HOBBIES.length];
+      plan.push(a);
+      prev = a;
+    }
+    dayPlans.set(date, plan);
+  }
+  return plan;
+}
+
+// Pottering about while Biscuit takes her quarter-hourly run, Ziggy stops to
+// cheer her on.
+function activityFor(today: string, minute: number, quiet: boolean): Activity | null {
+  if (quiet) return null;
+  const planned = dayPlan(today)[Math.floor(minute / 15)];
+  return planned === "wander" && minute % 15 < DAY_RUN_MINUTES ? "cheer" : planned;
 }
 
 const DUSK_MINUTES = 30;
@@ -167,11 +221,13 @@ export function sceneFor({ now, weather, agentState, tool, awaitingReply = false
   const today = localDate(now);
   const minute = now.getHours() * 60 + now.getMinutes();
   const quiet = inQuietHours(minute, minutesOf(quietStart), minutesOf(quietEnd));
+  const activity = activityFor(today, minute, quiet);
   return {
-    pose: poseFor(agentState, tool, awaitingReply, quiet),
+    pose: poseFor(agentState, tool, awaitingReply, activity),
     outfit: quiet ? "pajamas" : (holidayOutfitFor(now) ?? seasonOutfit(now.getMonth())),
     sky: skyFor(minute, today, weather),
     conditions: weather ? conditionsFor(weather.current.weatherCode) : "none",
     biscuit: biscuitFor(minute, quiet),
+    activity,
   };
 }
