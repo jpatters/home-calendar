@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import type { Voice } from "../types";
-import { deleteVoice, listVoices, mergeVoice, renameVoice, voiceClipUrl } from "../api";
+import type { Calendar, Voice } from "../types";
+import { deleteVoice, getConfig, listVoices, mergeVoice, renameVoice, setVoiceCalendars, voiceClipUrl } from "../api";
 
 /** The server's limit on a name's length. */
 const MAX_NAME_LENGTH = 40;
@@ -19,11 +19,19 @@ function lastHeard(iso: string): string {
   });
 }
 
+/** The voice's calendar ids with id added or removed; ids of calendars no longer configured are dropped. */
+function toggled(v: Voice, configured: Calendar[], id: string, on: boolean): string[] {
+  const own = v.calendars.filter((c) => c !== id && configured.some((k) => k.id === c));
+  return on ? [...own, id] : own;
+}
+
 // The voices Ziggy has learned. Like memories they live outside the config, so
 // each change goes to its own endpoint straight away rather than with Save.
 export default function VoicesPanel() {
   const [voices, setVoices] = useState<Voice[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
+  // The configured calendars a person can have; none if the config can't be read.
+  const [calendars, setCalendars] = useState<Calendar[]>([]);
   const [names, setNames] = useState<Record<string, string>>({});
   const [targets, setTargets] = useState<Record<string, string>>({});
   const [confirming, setConfirming] = useState<string | null>(null);
@@ -39,6 +47,12 @@ export default function VoicesPanel() {
       () => {
         if (!cancelled) setLoadFailed(true);
       },
+    );
+    getConfig().then(
+      (c) => {
+        if (!cancelled) setCalendars(c.calendars);
+      },
+      () => {},
     );
     return () => {
       cancelled = true;
@@ -123,6 +137,23 @@ export default function VoicesPanel() {
                     Save
                   </button>
                 </div>
+                {v.name !== "" && calendars.length > 0 && (
+                  <fieldset disabled={busy}>
+                    <legend>Calendars that are {v.name}'s</legend>
+                    {calendars.map((c) => (
+                      <label key={c.id} className="toggle">
+                        <input
+                          type="checkbox"
+                          checked={v.calendars.includes(c.id)}
+                          onChange={(e) =>
+                            void run(v.id, () => setVoiceCalendars(v.id, toggled(v, calendars, c.id, e.target.checked)))
+                          }
+                        />
+                        {c.name}
+                      </label>
+                    ))}
+                  </fieldset>
+                )}
                 {voices.length > 1 && (
                   <div className="credential-row">
                     <select

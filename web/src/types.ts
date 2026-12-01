@@ -319,6 +319,8 @@ export interface Voice {
   firstHeard: string;
   lastHeard: string;
   clips: string[];
+  /** Ids of the configured calendars that are this person's; only a named voice has any. */
+  calendars: string[];
 }
 
 /** A list in the Mac's Apple Reminders. */

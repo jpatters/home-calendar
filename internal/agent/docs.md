@@ -154,7 +154,7 @@ server (runCode)                                   sandbox child (same binary)
 
 - A conversation is forgotten after any failed turn, and a failed turn's partial items are never remembered, so history only ever contains completed turns whose function calls all have outputs.
 - Because requests use `store: false` and no `previous_response_id`, OpenAI keeps no conversation state; all continuity comes from the local memory.
-- **Speaker (`Speaker`, `describe`)**: `ConverseSpoken` takes an `agent.Speaker{VoiceID, Name, Heard, AskName}` built by @/internal/server from the latest hearing (@/internal/voices; this package doesn't import it). Typed turns (`Converse`, speaker nil) say nothing about who is speaking. Spoken turns end the situation with exactly one of:
+- **Speaker (`Speaker`, `describe`)**: `ConverseSpoken` takes an `agent.Speaker{VoiceID, Name, Heard, AskName, OwnCalendars, OtherCalendars, SharedCalendars}` built by @/internal/server from the latest hearing (@/internal/voices; this package doesn't import it). Typed turns (`Converse`, speaker nil) say nothing about who is speaking. Spoken turns end the situation with exactly one of:
 
 | Speaker | Line |
 |---|---|
@@ -162,6 +162,8 @@ server (runCode)                                   sandbox child (same binary)
 | named | `The person speaking sounds like Ellie (voice v2).` |
 | unnamed | `The person speaking is a voice you've heard 4 times but don't have a name for (voice v3).` ("once" for 1) |
 | unnamed with `AskName` | the unnamed line plus `After answering, ask who they are, just this once and in a natural way; when they tell you, save it with name_voice for voice v3.` |
+
+  A named speaker with `OwnCalendars` (set by the server) also gets, after the named line, `Ellie's calendars are: Ellie, School.`, `Calendars that belong to other people: Work.` and `Calendars that belong to nobody in particular: Family.` (the last two only when not empty), then the rule: when they say "my" day, schedule, week or calendar, answer from their calendars and the calendars that belong to nobody, and leave out events that are only on other people's calendars unless they ask for them. The model can apply it because every event from `list_events`, prefetched or called, carries its calendar's name in `calendar`. With no `OwnCalendars` (unknown or unnamed speaker, no calendars, typed turn) nothing about calendars is said. It is per turn, so the opening instructions do not change with it.
 
   Because it is in the situation, each remembered turn keeps who spoke then, and the asking line ends the reply in a question, so the voice device keeps listening for the answer (and the dad joke rule skips the joke). The server marks the voice asked as soon as it sets `AskName`, so a voice is asked about once.
 - **Cache invariant**: nothing that changes per turn (the time, the outfit, a dad joke, whether the room is dark, the prefetched events and weather, who is speaking) may go into the opening instructions message (that is what `situation` is for), or every request misses the cache. The lookups add roughly 400 tokens for a week of events plus ~400 for the forecast to the current turn only; they are stripped from remembered turns (see Situation), so history does not accumulate them. Saving or editing a memory, or a config/credential change that alters calendars, teams, write access or the offered tools, changes the prefix and misses the cache once.
