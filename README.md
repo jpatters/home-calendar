@@ -88,7 +88,10 @@ private network.
   holidays (from two days before each holiday), wears the jersey of your
   hockey or baseball team the day after it wins (and tells you when you ask
   what he is wearing), and its window shows the time
-  of day and the current weather. His room is in the kitchen: choose the
+  of day and the current weather. His hamster Biscuit lives in a cage on a
+  shelf above his bed and keeps her own hours: mostly running on her wheel at
+  night, mostly napping by day, with breaks to eat, drink, wash her face, dig
+  and peek out, and Ziggy knows what she is doing when you ask. His room is in the kitchen: choose the
   Home Assistant lights that light it and the room goes dark (the walls,
   floor and furniture dimmed with a cool night tint, Ziggy a little less,
   the window as it was) while they are all off, and Ziggy knows it is dark.

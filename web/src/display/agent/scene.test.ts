@@ -3,6 +3,7 @@ import { followedGames, sceneFor, type SceneInput } from "./scene";
 import type { BaseballSnapshot, HockeySnapshot, WeatherSnapshot } from "../../types";
 import outfitFixture from "./outfits.fixture.json";
 import hobbyFixture from "./hobbies.fixture.json";
+import biscuitFixture from "./biscuit.fixture.json";
 
 // The outfit fixture's times are in this zone, so a game's UTC date can differ
 // from its local one.
@@ -331,14 +332,53 @@ describe("sceneFor activity", () => {
 describe("sceneFor Biscuit", () => {
   test.each([
     ["runs on her wheel all night", at(2026, 7, 15, 23, 30), "wheel"],
-    ["still running at 3am", at(2026, 7, 15, 3, 7), "wheel"],
-    ["naps in her nest by day", at(2026, 7, 15, 12, 5), "nap"],
     ["takes a short run at the top of the hour", at(2026, 7, 15, 12, 0), "wheel"],
     ["still on that run a minute later", at(2026, 7, 15, 12, 1), "wheel"],
-    ["back in the nest after two minutes", at(2026, 7, 15, 12, 2), "nap"],
     ["runs again each quarter hour", at(2026, 7, 15, 14, 45), "wheel"],
   ] as const)("%s", (_name, now, biscuit) => {
     expect(sceneFor(input({ now })).biscuit).toBe(biscuit);
+  });
+
+  // The server computes the same schedule (internal/agent/biscuit.go) and is
+  // checked against the same table.
+  test.each(biscuitFixture)("$name: at $at she is $biscuit", ({ at: when, quietStart, quietEnd, biscuit }) => {
+    const [date, time] = when.split("T");
+    const [y, mo, d] = date.split("-").map(Number);
+    const [h, mi] = time.split(":").map(Number);
+    const scene = sceneFor(
+      input({ now: at(y, mo, d, h, mi), quietStart: quietStart ?? "22:00", quietEnd: quietEnd ?? "07:00" }),
+    );
+    expect(scene.biscuit).toBe(biscuit);
+  });
+
+  test("the fixture covers every state", () => {
+    expect(new Set(biscuitFixture.map((row) => row.biscuit))).toEqual(
+      new Set(["nap", "wheel", "eat", "drink", "groom", "peek", "dig"]),
+    );
+  });
+
+  function share(fromMinute: number, toMinute: number) {
+    const counts: Record<string, number> = {};
+    for (let d = 1; d <= 28; d++) {
+      for (let m = fromMinute; m < toMinute; m++) {
+        const b = sceneFor(input({ now: at(2026, 3, d, Math.floor(m / 60), m % 60) })).biscuit;
+        counts[b] = (counts[b] ?? 0) + 1;
+      }
+    }
+    return counts;
+  }
+
+  test("she is mostly on her wheel at night, with short breaks for the rest but never a nap", () => {
+    const night = share(0, 7 * 60);
+    expect(night.wheel / (28 * 7 * 60)).toBeGreaterThan(0.5);
+    expect(night.nap).toBeUndefined();
+    for (const state of ["eat", "drink", "groom", "dig"]) expect(night[state]).toBeGreaterThan(0);
+  });
+
+  test("she mostly naps by day, with short spells of every other state", () => {
+    const day = share(8 * 60, 20 * 60);
+    expect(day.nap / (28 * 12 * 60)).toBeGreaterThan(0.5);
+    for (const state of ["wheel", "eat", "drink", "groom", "peek", "dig"]) expect(day[state]).toBeGreaterThan(0);
   });
 });
 

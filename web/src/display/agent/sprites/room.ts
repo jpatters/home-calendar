@@ -18,6 +18,8 @@ export const LOOKOUT_X = 17;
 export const HOBBY_X = { read: 40, game: 56, paint: 15, music: 28, cheer: BEDSIDE_X } as const;
 /** Where Ziggy does a hobby he invented, by the spot it asks for. */
 export const INVENTED_X = { rug: 48, window: 15, middle: 30 } as const;
+/** Where Biscuit's cage stands on the shelf, outline included. */
+export const CAGE = { x: 79, y: 12, w: 24, h: 16 } as const;
 /** Top-left of Ziggy's head on the pillow when asleep. */
 export const SLEEP_X = 82;
 export const SLEEP_Y = 31;
@@ -256,6 +258,13 @@ export function roomRects({ sky, conditions, biscuit, tick, blanket, easel, dark
     for (let i = 1; i < 7; i++) px(wx + i, wy + i, 1, 1, "#9aa0ab");
     for (let i = 1; i < 7; i++) px(wx + 7 - i, wy + i, 1, 1, "#9aa0ab");
   }
+  // food bowl on the floor between the wheel and the nest, water bottle hung
+  // on the bars at the right
+  px(gx + 9, gy + 9, 3, 2, "#d9824a");
+  px(gx + 9, gy + 9, 3, 1, "#8a5a2b");
+  px(gx + 19, gy + 1, 2, 1, "#4f86c6");
+  px(gx + 19, gy + 2, 2, 4, "#8fd3f4");
+  px(gx + 18, gy + 4, 1, 2, "#9aa0ab");
   // Biscuit: ginger and white
   if (biscuit === "wheel") {
     const hop = tick % 2;
@@ -265,12 +274,60 @@ export function roomRects({ sky, conditions, biscuit, tick, blanket, easel, dark
     px(wx + 5, wy + 4 - hop, 1, 1, INK);
     px(wx + 2 + hop, wy + 6 - hop, 1, 1, "#f5a3c0");
     px(wx + 5 - hop, wy + 6 - hop, 1, 1, "#f5a3c0");
-  } else {
+  } else if (biscuit === "nap") {
     px(gx + 15, gy + 6, 5, 2, "#e0a055");
     px(gx + 16, gy + 5, 3, 1, "#e0a055");
     px(gx + 18, gy + 7, 2, 1, "#fff3e0");
     px(gx + 18, gy + 6, 1, 1, INK);
     px(gx + 16, gy + 5, 1, 1, "#f5a3c0");
+  } else if (biscuit === "eat") {
+    // head down at the bowl, bobbing as she nibbles
+    const f = tick % 2;
+    px(gx + 13, gy + 8, 4, 3, "#e0a055");
+    px(gx + 11, gy + 8 + f, 2, 2, "#e0a055");
+    px(gx + 12, gy + 8 + f, 1, 1, INK);
+    px(gx + 11, gy + 9 + f, 1, 1, "#f5a3c0");
+    px(gx + 13, gy + 7, 1, 1, "#f5a3c0");
+    px(gx + 14, gy + 10, 2, 1, "#fff3e0");
+  } else if (biscuit === "drink") {
+    // upright at the bottle's spout, a drip falling every other frame
+    px(gx + 15, gy + 7, 4, 3, "#e0a055");
+    px(gx + 16, gy + 5, 2, 2, "#e0a055");
+    px(gx + 17, gy + 5, 1, 1, INK);
+    px(gx + 16, gy + 4, 1, 1, "#f5a3c0");
+    px(gx + 16, gy + 8, 2, 2, "#fff3e0");
+    if (tick % 2) px(gx + 18, gy + 7, 1, 1, "#8fd3f4");
+  } else if (biscuit === "groom") {
+    // sitting up, a paw rubbing her face
+    px(gx + 14, gy + 6, 4, 4, "#e0a055");
+    px(gx + 15, gy + 8, 2, 2, "#fff3e0");
+    px(gx + 14, gy + 4, 3, 2, "#e0a055");
+    px(gx + 15, gy + 4, 1, 1, INK);
+    px(gx + 14, gy + 3, 1, 1, "#f5a3c0");
+    px(gx + 17, gy + 4 + (tick % 2), 1, 2, "#fff3e0");
+  } else if (biscuit === "peek") {
+    // standing tall at the bars facing the room, her eyes looking about
+    const look = tick % 2;
+    px(gx + 13, gy + 6, 5, 5, "#e0a055");
+    px(gx + 14, gy + 8, 3, 3, "#fff3e0");
+    px(gx + 13, gy + 3, 5, 3, "#e0a055");
+    px(gx + 13, gy + 2, 1, 1, "#f5a3c0");
+    px(gx + 17, gy + 2, 1, 1, "#f5a3c0");
+    px(gx + 14 - look, gy + 4, 1, 1, INK);
+    px(gx + 16 - look, gy + 4, 1, 1, INK);
+    px(gx + 15, gy + 5, 1, 1, "#f5a3c0");
+    px(gx + 12, gy + 6, 1, 1, "#fff3e0");
+    px(gx + 18, gy + 6, 1, 1, "#fff3e0");
+  } else {
+    // head first into the bedding, tail end up, bedding flying
+    const f = tick % 2;
+    px(gx + 13, gy + 8, 4, 3, "#e0a055");
+    px(gx + 13, gy + 7, 2, 1, "#e0a055");
+    px(gx + 17, gy + 9, 2, 2, "#e0a055");
+    px(gx + 18, gy + 9, 1, 1, INK);
+    px(gx + 12, gy + 10, 1, 1, "#f5a3c0");
+    px(gx + 18 + f, gy + 7 - f, 1, 1, "#a8884a");
+    px(gx + 20 - f, gy + 8 - f, 1, 1, "#a8884a");
   }
 
   // easel by the window, in front of the wall

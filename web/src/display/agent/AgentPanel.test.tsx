@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import AgentPanel from "./AgentPanel";
+import biscuitFixture from "./biscuit.fixture.json";
 import { BEDSIDE_X, INVENTED_X, LOOKOUT_X, ROOM_W } from "./sprites/room";
 import { sceneFor, type TeamGame } from "./scene";
 import { jerseyColours } from "./sprites/jerseys";
@@ -392,6 +393,23 @@ describe("AgentPanel", () => {
     vi.setSystemTime(now);
     render(<AgentPanel agent={snapshot()} weather={null} settings={settings()} />);
     expect(screen.getByRole("img", { name: `Assistant is ${doing}` })).toBeTruthy();
+  });
+
+  const BISCUIT_LABEL = {
+    nap: "napping in her nest",
+    wheel: "running on her wheel",
+    eat: "eating",
+    drink: "drinking",
+    groom: "washing her face",
+    peek: "looking out at the room",
+    dig: "digging in her bedding",
+  };
+
+  test.each(biscuitFixture.filter((row) => !row.quietStart))("says what Biscuit is doing: $name", ({ at, biscuit }) => {
+    const [y, mo, d, h, mi] = at.split(/[-T:]/).map(Number);
+    vi.setSystemTime(new Date(y, mo - 1, d, h, mi));
+    render(<AgentPanel agent={snapshot()} weather={null} settings={settings()} />);
+    expect(screen.getByRole("group", { name: `Biscuit is ${BISCUIT_LABEL[biscuit as keyof typeof BISCUIT_LABEL]}` })).toBeTruthy();
   });
 
   test("goes back to his hobby where he left it after answering", () => {

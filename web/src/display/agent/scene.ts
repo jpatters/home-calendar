@@ -19,8 +19,12 @@ export type Hobby = "read" | "game" | "paint" | "music";
 export type Activity = Hobby | "wander" | "cheer" | (string & {});
 export type Pose = "idle" | "think" | "lookout" | "talk" | "listen" | "sleep" | "confused" | Hobby | "cheer" | "invented";
 export type Sky = "day" | "dusk" | "night";
-/** What Biscuit the hamster is doing. */
-export type Biscuit = "nap" | "wheel";
+/**
+ * What Biscuit the hamster is doing in her cage: curled up in her nest, running
+ * on her wheel, at her food bowl or water bottle, washing her face, standing at
+ * the bars looking out at the room, or burrowing in her bedding.
+ */
+export type Biscuit = "nap" | "wheel" | "eat" | "drink" | "groom" | "peek" | "dig";
 export type Conditions = "none" | "partly" | "overcast" | "rain" | "snow" | "fog" | "thunder";
 export type OutfitId =
   | "winter"
@@ -297,10 +301,42 @@ function skyFor(minute: number, today: string, weather: WeatherSnapshot | null):
 /** Minutes at the start of each quarter hour that Biscuit spends on her wheel by day. */
 const DAY_RUN_MINUTES = 2;
 
-// Biscuit is nocturnal: on her wheel all night, napping by day apart from a
-// short run every quarter hour.
-function biscuitFor(minute: number, quiet: boolean): Biscuit {
-  return quiet || minute % 15 < DAY_RUN_MINUTES ? "wheel" : "nap";
+/** Biscuit's schedule is cut into slots of this many minutes. */
+const BISCUIT_SLOT_MINUTES = 5;
+
+// The hash of a date and slot picks one entry of the table for the slot, so
+// each state's share is its count out of 20.
+const BISCUIT_BY_NIGHT: Biscuit[] = [
+  ...Array<Biscuit>(12).fill("wheel"),
+  "eat",
+  "eat",
+  "drink",
+  "drink",
+  "groom",
+  "groom",
+  "dig",
+  "dig",
+];
+const BISCUIT_BY_DAY: Biscuit[] = [
+  ...Array<Biscuit>(13).fill("nap"),
+  "wheel",
+  "eat",
+  "drink",
+  "groom",
+  "peek",
+  "dig",
+  "dig",
+];
+
+// Biscuit is nocturnal: in quiet hours she is mostly on her wheel, by day she
+// mostly naps, and in between she eats, drinks, grooms, digs and, by day,
+// peeks out. One state per five-minute slot, picked by a hash of the date and
+// slot so every display and the server (internal/agent/biscuit.go) agree; by
+// day her run at the start of each quarter hour overrides it.
+function biscuitFor(today: string, minute: number, quiet: boolean): Biscuit {
+  if (!quiet && minute % 15 < DAY_RUN_MINUTES) return "wheel";
+  const table = quiet ? BISCUIT_BY_NIGHT : BISCUIT_BY_DAY;
+  return table[fnv1a(`${today}~${Math.floor(minute / BISCUIT_SLOT_MINUTES)}`) % table.length];
 }
 
 function conditionsFor(code: number): Conditions {
@@ -339,7 +375,7 @@ export function sceneFor({
     jersey: outfit === "jersey" && jersey ? { sport: jersey.sport, abbr: jersey.abbr, name: jersey.name } : undefined,
     sky: skyFor(minute, today, weather),
     conditions: weather ? conditionsFor(weather.current.weatherCode) : "none",
-    biscuit: biscuitFor(minute, quiet),
+    biscuit: biscuitFor(today, minute, quiet),
     activity,
   };
 }
