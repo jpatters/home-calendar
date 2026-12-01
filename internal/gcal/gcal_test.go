@@ -388,28 +388,41 @@ func TestCreateEventSendsTimedEventWithTimeZone(t *testing.T) {
 	}
 }
 
-func TestCreateEventOmitsTimeZoneForLocalTime(t *testing.T) {
-	c, api := newClient(t, map[string]cannedResponse{
-		"POST " + eventsPath(familyCal): {200, `{"id":"evt3","summary":"Call","start":{"dateTime":"2026-12-01T15:00:00Z"},"end":{"dateTime":"2026-12-01T15:30:00Z"}}`},
-	})
-	start := time.Date(2026, 12, 1, 15, 0, 0, 0, time.Local)
+// Go names time.Local "Local" when TZ is unset and after the path when TZ is a
+// path to a zone file; neither is an IANA zone, so Google would reject it as a
+// timeZone and the offset in dateTime is used alone.
+func TestCreateEventOmitsTimeZoneWhenTheLocationHasNoIANAName(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		loc  *time.Location
+	}{
+		{"Local", time.FixedZone("Local", -3*3600)},
+		{"zone file path", time.FixedZone("/usr/share/zoneinfo/Asia/Tokyo", 9*3600)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, api := newClient(t, map[string]cannedResponse{
+				"POST " + eventsPath(familyCal): {200, `{"id":"evt3","summary":"Call","start":{"dateTime":"2026-12-01T15:00:00Z"},"end":{"dateTime":"2026-12-01T15:30:00Z"}}`},
+			})
+			start := time.Date(2026, 12, 1, 15, 0, 0, 0, tc.loc)
 
-	if _, err := c.CreateEvent(context.Background(), familyCal, gcal.NewEvent{Title: "Call", Start: start, End: start.Add(30 * time.Minute)}); err != nil {
-		t.Fatalf("CreateEvent: %v", err)
-	}
+			if _, err := c.CreateEvent(context.Background(), familyCal, gcal.NewEvent{Title: "Call", Start: start, End: start.Add(30 * time.Minute)}); err != nil {
+				t.Fatalf("CreateEvent: %v", err)
+			}
 
-	req := api.only(t)
-	for _, side := range []struct {
-		key  string
-		want time.Time
-	}{{"start", start}, {"end", start.Add(30 * time.Minute)}} {
-		dt, err := time.Parse(time.RFC3339, str(req.Body, side.key, "dateTime"))
-		if err != nil || !dt.Equal(side.want) {
-			t.Errorf("%s.dateTime = %q, want %v", side.key, str(req.Body, side.key, "dateTime"), side.want)
-		}
-		if v, ok := field(req.Body, side.key, "timeZone"); ok {
-			t.Errorf("%s.timeZone = %v, want it omitted for time.Local", side.key, v)
-		}
+			req := api.only(t)
+			for _, side := range []struct {
+				key  string
+				want time.Time
+			}{{"start", start}, {"end", start.Add(30 * time.Minute)}} {
+				dt, err := time.Parse(time.RFC3339, str(req.Body, side.key, "dateTime"))
+				if err != nil || !dt.Equal(side.want) {
+					t.Errorf("%s.dateTime = %q, want %v", side.key, str(req.Body, side.key, "dateTime"), side.want)
+				}
+				if v, ok := field(req.Body, side.key, "timeZone"); ok {
+					t.Errorf("%s.timeZone = %v, want it omitted", side.key, v)
+				}
+			}
+		})
 	}
 }
 

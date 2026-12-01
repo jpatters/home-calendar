@@ -95,27 +95,25 @@ func TestWebSearchIsOfferedWithoutAnyOtherTools(t *testing.T) {
 	}
 }
 
-// time.Local is named "Local" whatever zone it is, which isn't a zone
-// OpenAI knows, so the zone TZ names is given instead.
-func TestWebSearchNamesTheZoneTimeLocalCameFrom(t *testing.T) {
+// The zone sent is the name of Options.Location when that is an IANA zone.
+// Go names time.Local after TZ when TZ holds a zone name, "Local" when TZ is
+// unset, and the path itself when TZ is a path to a zone file; only the first
+// is a zone OpenAI knows.
+func TestWebSearchNamesTheZoneOfTheLocation(t *testing.T) {
 	for _, tc := range []struct {
-		name, tz, weather, want string
+		name string
+		loc  *time.Location
+		want string
 	}{
-		{"TZ", "America/Halifax", "", "America/Halifax"},
-		{"neither", "", "auto", ""},
+		{"zone name", halifax(t), "America/Halifax"},
+		{"UTC", time.UTC, "UTC"},
+		{"Local, TZ unset", time.FixedZone("Local", 0), ""},
+		{"path to a zone file", time.FixedZone("/usr/share/zoneinfo/Asia/Tokyo", 0), ""},
+		{"unknown name", time.FixedZone("Nowhere/Nothing", 0), ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			halifax(t)
-			t.Setenv("TZ", tc.tz)
 			fake := newFakeOpenAI(t, text("resp_1", "ok"))
-			a, _ := newAgent(t, fake, func(o *agent.Options) {
-				o.Location = time.Local
-				o.Config = func() types.Config {
-					c := testConfig()
-					c.Weather.Timezone = tc.weather
-					return c
-				}
-			})
+			a, _ := newAgent(t, fake, func(o *agent.Options) { o.Location = tc.loc })
 
 			converse(t, a, "conv-1", "hello")
 
