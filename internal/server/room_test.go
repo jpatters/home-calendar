@@ -188,7 +188,6 @@ func TestTheRoomStaysLitWhileAnyChosenLightIsOnAndFramesComeOnlyWhenItChanges(t 
 	ha.SetState("light.kitchen", "off")
 	ha.SetState("light.island", "off")
 	ha.SetState("light.attic", "on")
-	ha.SetState("switch.under_cabinet", "unavailable")
 	ha.SetState("switch.under_cabinet", "off")
 
 	if room := nextRoomFrame(t, ctx, conn); !room.Dark {
@@ -197,6 +196,28 @@ func TestTheRoomStaysLitWhileAnyChosenLightIsOnAndFramesComeOnlyWhenItChanges(t 
 	ha.SetState("light.island", "on")
 	if room := nextRoomFrame(t, ctx, conn); room.Dark {
 		t.Errorf("room frame = %+v, want lit once one light is on", room)
+	}
+}
+
+func TestTheRoomGoesDarkWhenEveryLightThatReportsIsOffAndAnUnavailableOneDoesNotCount(t *testing.T) {
+	rs := newRoomServer(t)
+	ha := kitchenHome(t)
+	rs.connect(t, ha)
+	rs.chooseLights(t, "light.kitchen", "light.island", "switch.under_cabinet")
+	eventually(t, "the server to watch the lights", watching(ha, 1))
+	conn, ctx := dialWS(t, rs.app)
+	readFrame(t, ctx, conn)
+
+	ha.SetState("light.kitchen", "off")
+	ha.SetState("light.island", "off")
+	ha.SetState("switch.under_cabinet", "unavailable")
+
+	if room := nextRoomFrame(t, ctx, conn); !room.Dark {
+		t.Errorf("first room frame = %+v, want dark: the others are off and the unavailable one is no light on", room)
+	}
+	ha.SetState("switch.under_cabinet", "on")
+	if room := nextRoomFrame(t, ctx, conn); room.Dark {
+		t.Errorf("room frame = %+v, want lit once the unavailable light is on", room)
 	}
 }
 

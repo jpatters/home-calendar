@@ -755,7 +755,7 @@ describe("AgentPanel with the kitchen lights off", () => {
     expect(bubble.getAttribute("style")).toBeNull();
   });
 
-  test("quiet hours and the lights are independent: asleep in a lit room, awake in a dark one", () => {
+  test("quiet hours and the lights are independent: asleep in a lit room, asleep in a dark one, awake in a dark one", () => {
     vi.setSystemTime(new Date(2026, 6, 15, 23, 30));
     const { rerender } = render(panel(false));
     expect(screen.getByRole("img", { name: "Assistant is sleeping" })).toBeTruthy();
