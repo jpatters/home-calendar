@@ -404,3 +404,59 @@ func TestDiaryTextNeverGoesIntoTheInstructionsOrTheSituation(t *testing.T) {
 		t.Errorf("the diary's answer isn't given to the model as a tool result:\n%s", out)
 	}
 }
+
+func TestAnImperialForecastIsToldInFahrenheitAndInches(t *testing.T) {
+	imperial := func(precip float64) func(*agent.Options) {
+		return func(o *agent.Options) {
+			o.Weather = func() *types.WeatherSnapshot {
+				return &types.WeatherSnapshot{Units: "imperial", Daily: []types.WeatherDaily{
+					{Date: "2026-11-29", MaxC: 36.4, MinC: 26.8, WeatherCode: 71, PrecipMM: precip},
+				}}
+			}
+		}
+	}
+	for name, tc := range map[string]struct {
+		precip       float64
+		want, absent []string
+	}{
+		"a snowfall":        {0.16, []string{"a high of 36°F and a low of 27°F", "and about 0.16 inches of precipitation"}, []string{"°C", " mm"}},
+		"a hint of it":      {0.04, []string{"about 0.04 inches of precipitation"}, nil},
+		"too little to say": {0.02, []string{"a high of 36°F"}, []string{"precipitation", "°C", " mm"}},
+		"none":              {0, []string{"a high of 36°F"}, []string{"precipitation"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fake := newFakeOpenAI(t, text("resp_diary", goodEntry))
+			a := diaryAgent(t, fake, imperial(tc.precip))
+
+			_, asked := writeSunday(t, a, fake)
+
+			for _, want := range tc.want {
+				if !strings.Contains(asked, want) {
+					t.Errorf("the writer isn't told %q:\n%s", want, asked)
+				}
+			}
+			for _, absent := range tc.absent {
+				if strings.Contains(asked, absent) {
+					t.Errorf("the writer is told %q:\n%s", absent, asked)
+				}
+			}
+		})
+	}
+}
+
+func TestAMetricForecastIsToldInCelsiusAndMillimetres(t *testing.T) {
+	fake := newFakeOpenAI(t, text("resp_diary", goodEntry))
+	a := diaryAgent(t, fake, func(o *agent.Options) {
+		o.Weather = func() *types.WeatherSnapshot {
+			s := sundayWeather()
+			s.Units = "metric"
+			return s
+		}
+	})
+
+	_, asked := writeSunday(t, a, fake)
+
+	if want := "a high of 2°C and a low of -3°C and about 4 mm of precipitation"; !strings.Contains(asked, want) {
+		t.Errorf("the writer isn't told %q:\n%s", want, asked)
+	}
+}

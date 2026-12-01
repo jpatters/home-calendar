@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -253,9 +254,17 @@ func (a *Agent) dayWeather(date string) string {
 		} else {
 			out += ":"
 		}
-		out += fmt.Sprintf(" with a high of %.0f°C and a low of %.0f°C", math.Round(d.MaxC), math.Round(d.MinC))
-		if d.PrecipMM >= 1 {
-			out += fmt.Sprintf(" and about %.0f mm of precipitation", d.PrecipMM)
+		// The snapshot's values are in its units, whatever the fields' names:
+		// Fahrenheit and inches when imperial, else Celsius and millimetres.
+		degrees, precip, rain, enough := "°C", "mm", fmt.Sprintf("%.0f", d.PrecipMM), d.PrecipMM >= 1
+		if snap.Units == "imperial" {
+			// 0.04 inch is about the 1 mm that metric starts at.
+			degrees, precip = "°F", "inches"
+			rain, enough = strconv.FormatFloat(d.PrecipMM, 'f', 2, 64), d.PrecipMM >= 0.04
+		}
+		out += fmt.Sprintf(" with a high of %.0f%s and a low of %.0f%s", math.Round(d.MaxC), degrees, math.Round(d.MinC), degrees)
+		if enough {
+			out += fmt.Sprintf(" and about %s %s of precipitation", rain, precip)
 		}
 		return out + "."
 	}
