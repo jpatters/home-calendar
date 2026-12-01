@@ -11,6 +11,26 @@ interface Props {
 // How many characters of a label or message fit in the footer.
 const MAX_NAME = 18;
 
+// How long the server shows a timer after it ended (timers.ShowEndedFor),
+// and the extra time the display waits before it hides one on its own.
+const SHOW_ENDED_MS = 5 * 60_000;
+const HIDE_MARGIN_MS = 5_000;
+
+// A timer is done once it has ended or its due time has passed by the
+// server's clock, so a lost "ended" frame still shows it as done.
+function isDone(t: Timer, serverNow: number): boolean {
+  return Boolean(t.ended) || Date.parse(t.due) <= serverNow;
+}
+
+// A done timer is hidden once the server's show period (plus a margin) is
+// over since it ended, or was due when it never got an "ended" frame, so a
+// lost "removed" frame doesn't leave it on the display.
+function isOver(t: Timer, serverNow: number): boolean {
+  if (!isDone(t, serverNow)) return false;
+  const endedAt = Date.parse(t.ended ?? t.due);
+  return serverNow >= endedAt + SHOW_ENDED_MS + HIDE_MARGIN_MS;
+}
+
 function timerName(t: Timer): string {
   const name = t.label || t.message || "Timer";
   return name.length > MAX_NAME ? `${name.slice(0, MAX_NAME - 1).trimEnd()}…` : name;
@@ -27,29 +47,31 @@ function formatLeft(ms: number): string {
 
 // The timers in the display's footer: a countdown for each running one, worked
 // out from its due time by the server's clock on every one-second tick, and a
-// pulsing "Done" for each ended one that a tap dismisses. A tap on a running
-// timer does nothing, so it can't be cancelled by accident.
+// pulsing "Done" for each done one that a tap dismisses. A tap on a running
+// timer does nothing, so it can't be cancelled by accident. The same tick
+// shows a timer as done when its due time passes and hides it when its show
+// period is over, so a frame the server dropped can't leave it wrong.
 export default function TimerBar({ timers, onDismiss }: Props) {
   const [, setTick] = useState(0);
   // Ended timers tapped here, hidden until the server's frame drops them.
   const [dismissed, setDismissed] = useState<string[]>([]);
-  const running = timers.list.some((t) => !t.ended);
+  const any = timers.list.length > 0;
 
   useEffect(() => {
-    if (!running) return;
+    if (!any) return;
     const id = setInterval(() => setTick((n) => n + 1), 1000);
     return () => clearInterval(id);
-  }, [running]);
+  }, [any]);
 
-  const shown = timers.list.filter((t) => !dismissed.includes(t.id));
-  if (shown.length === 0) return null;
   const serverNow = Date.now() + timers.serverOffsetMs;
+  const shown = timers.list.filter((t) => !dismissed.includes(t.id) && !isOver(t, serverNow));
+  if (shown.length === 0) return null;
 
   return (
     <ul className="timer-bar" aria-label="Timers">
       {shown.map((t) => {
         const name = timerName(t);
-        if (t.ended) {
+        if (isDone(t, serverNow)) {
           return (
             <li key={t.id}>
               <button

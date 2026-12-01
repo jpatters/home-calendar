@@ -92,12 +92,45 @@ describe("timers in the footer", () => {
     expect(plain.textContent).toContain("0:45");
   });
 
-  test("never goes below zero while waiting for the server to say it ended", () => {
+  test("a timer whose end has passed by the server's clock shows as done even if the frame saying so was lost", () => {
     render(<Display live={liveWith([timer({ label: "pasta", due: "2026-12-01T17:00:02Z" })])} />);
 
-    act(() => vi.advanceTimersByTime(5000));
+    act(() => vi.advanceTimersByTime(1000));
+    expect(timerList().getByRole("listitem").textContent).toContain("0:01");
 
-    expect(timerList().getByRole("listitem").textContent).toContain("0:00");
+    act(() => vi.advanceTimersByTime(1000));
+    const done = timerList().getByRole("button", { name: "pasta is done. Tap to dismiss." });
+    expect(done.textContent).toContain("Done");
+  });
+
+  test("an ended timer goes away once the server's five minutes are up even if the frame removing it was lost", () => {
+    // It ended two minutes ago by the server's clock.
+    render(<Display live={liveWith([timer({ label: "pasta", due: "2026-12-01T16:58:00Z", ended: "2026-12-01T16:58:00Z" })])} />);
+
+    act(() => vi.advanceTimersByTime(3 * 60_000));
+    expect(timerList().getByRole("button", { name: "pasta is done. Tap to dismiss." })).toBeTruthy();
+
+    act(() => vi.advanceTimersByTime(10_000));
+    expect(screen.queryByRole("list", { name: "Timers" })).toBeNull();
+  });
+
+  test("a timer whose end passed without an ended frame goes away five minutes after it was due", () => {
+    render(
+      <Display
+        live={liveWith([
+          timer({ label: "pasta", due: "2026-12-01T17:00:02Z" }),
+          timer({ id: "t2", label: "eggs", due: "2026-12-01T17:20:00Z" }),
+        ])}
+      />,
+    );
+
+    act(() => vi.advanceTimersByTime(2000 + 5 * 60_000 - 1000));
+    expect(timerList().getByRole("button", { name: "pasta is done. Tap to dismiss." })).toBeTruthy();
+
+    act(() => vi.advanceTimersByTime(11_000));
+    const left = timerList().getAllByRole("listitem");
+    expect(left).toHaveLength(1);
+    expect(left[0].textContent).toContain("eggs");
   });
 
   test("a tap on a running timer does nothing", () => {

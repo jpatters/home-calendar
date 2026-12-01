@@ -469,7 +469,8 @@ variable sets returns `409`.
 
 A `timers` frame always carries the whole list (an ended timer has `ended`)
 and the server's time, so a display whose clock differs from the server's
-still counts down correctly.
+still counts down correctly. If a display misses a frame, it still shows a
+timer as done once its time has passed and hides it five minutes after that.
 
 When a widget is disabled via config save, the server broadcasts its frame type
 with a `null` payload so clients can drop any stale snapshot immediately.
