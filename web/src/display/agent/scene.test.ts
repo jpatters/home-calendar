@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { followedGames, sceneFor, type SceneInput } from "./scene";
-import type { BaseballSnapshot, HockeySnapshot, WeatherSnapshot } from "../../types";
+import { clearSkyIrradiance, solarElevation } from "./sun";
+import type { BaseballSnapshot, HockeySnapshot, WeatherSnapshot, WeatherStation } from "../../types";
 import outfitFixture from "./outfits.fixture.json";
 import hobbyFixture from "./hobbies.fixture.json";
 import biscuitFixture from "./biscuit.fixture.json";
@@ -463,5 +464,309 @@ describe("sceneFor conditions", () => {
 
   test("no weather means a clear window", () => {
     expect(sceneFor(input({ weather: null })).conditions).toBe("none");
+  });
+});
+
+const HALIFAX = { latitude: 44.65, longitude: -63.57 };
+
+function station(overrides: Partial<WeatherStation> = {}): WeatherStation {
+  return {
+    updatedAt: "2026-07-15T12:00:00Z",
+    hasOutdoor: true,
+    hasIndoor: false,
+    indoorTempC: 0,
+    indoorHumidity: 0,
+    pressureHPa: 1013,
+    windGust: 0,
+    windDirection: 0,
+    hasSolar: false,
+    solarWM2: 0,
+    hasRain: false,
+    rainRate: 0,
+    rainEvent: 0,
+    rainDaily: 0,
+    rainWeekly: 0,
+    rainMonthly: 0,
+    rainYearly: 0,
+    ...overrides,
+  };
+}
+
+function withCurrent(weather: WeatherSnapshot, current: Partial<WeatherSnapshot["current"]>): WeatherSnapshot {
+  return { ...weather, current: { ...weather.current, ...current } };
+}
+
+function withStation(weather: WeatherSnapshot, overrides: Partial<WeatherStation>): WeatherSnapshot {
+  return { ...weather, station: station(overrides) };
+}
+
+describe("sceneFor conditions with a rain gauge", () => {
+  const now = at(2026, 7, 15);
+  const gauge = (code: number, rainRate: number, temperatureC = 10, units = "metric") =>
+    sceneFor(
+      input({
+        now,
+        weather: withStation(
+          { ...withCurrent(weatherFor(now, { code }), { temperatureC }), units },
+          { hasRain: true, rainRate },
+        ),
+      }),
+    ).conditions;
+
+  test.each([
+    ["clear", 0],
+    ["partly cloudy", 2],
+    ["fog", 45],
+    ["snow", 73],
+  ])("rain on the gauge above freezing shows rain although Open-Meteo says %s", (_name, code) => {
+    expect(gauge(code, 0.4)).toBe("rain");
+  });
+
+  test("rain on the gauge keeps Open-Meteo's thunder", () => {
+    expect(gauge(95, 0.4)).toBe("thunder");
+  });
+
+  test.each([
+    ["just above 0 C is rain", 0.1, "rain"],
+    ["exactly 0 C is snow", 0, "snow"],
+    ["below 0 C is snow", -5, "snow"],
+  ])("a falling gauge reading at %s", (_name, temperatureC, conditions) => {
+    expect(gauge(0, 0.4, temperatureC)).toBe(conditions);
+  });
+
+  test("a falling gauge reading at or below 0 C is snow even when Open-Meteo says thunder", () => {
+    expect(gauge(95, 0.4, -5)).toBe("snow");
+  });
+
+  test.each([
+    ["32.1 F is rain", 32.1, "rain"],
+    ["exactly 32 F is snow", 32, "snow"],
+    ["31 F is snow", 31, "snow"],
+    ["10 F is snow, not rain as 10 C would be", 10, "snow"],
+    ["50 F is rain", 50, "rain"],
+  ])("in imperial units a falling gauge reading at %s", (_name, temperatureF, conditions) => {
+    expect(gauge(0, 0.02, temperatureF, "imperial")).toBe(conditions);
+  });
+
+  test.each([
+    ["rain", 61],
+    ["showers", 80],
+  ])("a dry gauge turns Open-Meteo's %s into overcast", (_name, code) => {
+    expect(gauge(code, 0)).toBe("overcast");
+  });
+
+  test.each([
+    ["snow", 73, "snow"],
+    ["fog", 45, "fog"],
+    ["thunder", 95, "thunder"],
+    ["clear", 0, "none"],
+    ["partly cloudy", 2, "partly"],
+    ["overcast", 3, "overcast"],
+  ])("a dry gauge keeps Open-Meteo's %s", (_name, code, conditions) => {
+    expect(gauge(code, 0)).toBe(conditions);
+  });
+
+  test("a station without a rain gauge leaves the conditions to Open-Meteo", () => {
+    const weather = withStation(weatherFor(now, { code: 61 }), { hasRain: false, rainRate: 0 });
+    expect(sceneFor(input({ now, weather })).conditions).toBe("rain");
+    const falling = withStation(weatherFor(now, { code: 0 }), { hasRain: false, rainRate: 3 });
+    expect(sceneFor(input({ now, weather: falling })).conditions).toBe("none");
+  });
+
+  test("a snapshot without a station block leaves the conditions to Open-Meteo", () => {
+    expect(sceneFor(input({ now, weather: weatherFor(now, { code: 61 }) })).conditions).toBe("rain");
+    const none = { ...weatherFor(now, { code: 61 }), station: null };
+    expect(sceneFor(input({ now, weather: none })).conditions).toBe("rain");
+  });
+});
+
+describe("sceneFor daytime sky with a solar sensor", () => {
+  const now = at(2026, 7, 15, 12, 0);
+  const clear = clearSkyIrradiance(solarElevation(now, HALIFAX.latitude, HALIFAX.longitude));
+  const reading = (
+    code: number,
+    solarWM2: number,
+    {
+      at: when = now,
+      location = HALIFAX as typeof HALIFAX | null,
+      hasSolar = true,
+      sunrise = "07:00",
+      sunset = "19:00",
+    } = {},
+  ) =>
+    sceneFor(
+      input({
+        now: when,
+        location: location ?? undefined,
+        weather: withStation(weatherFor(when, { code, sunrise, sunset }), { hasSolar, solarWM2 }),
+      }),
+    ).conditions;
+
+  test("the expected clear-sky value at this time is a strong sun", () => {
+    expect(clear).toBeGreaterThan(900);
+  });
+
+  test.each([
+    ["a full sun", 1, "none"],
+    ["a sun above the clear-sky value", 1.1, "none"],
+    ["exactly 70 percent of the clear-sky value", 0.7, "none"],
+    ["just under 70 percent", 0.7 - 0.001, "partly"],
+    ["half", 0.5, "partly"],
+    ["exactly 35 percent", 0.35, "partly"],
+    ["just under 35 percent", 0.35 - 0.001, "overcast"],
+    ["a dark sky", 0, "overcast"],
+  ])("%s decides %s whatever Open-Meteo says", (_name, ratio, conditions) => {
+    for (const code of [0, 2, 3]) expect(reading(code, clear * ratio)).toBe(conditions);
+  });
+
+  test("a dry gauge's overcast is then judged by the sun", () => {
+    const weather = withStation(weatherFor(now, { code: 61 }), {
+      hasRain: true,
+      rainRate: 0,
+      hasSolar: true,
+      solarWM2: clear,
+    });
+    expect(sceneFor(input({ now, location: HALIFAX, weather })).conditions).toBe("none");
+  });
+
+  test.each([
+    ["rain", 61, "rain"],
+    ["snow", 73, "snow"],
+    ["fog", 45, "fog"],
+    ["thunder", 95, "thunder"],
+  ])("a bright sun does not clear Open-Meteo's %s", (_name, code, conditions) => {
+    expect(reading(code, clear)).toBe(conditions);
+  });
+
+  test("falling rain on the gauge is not cleared by a bright sun", () => {
+    const weather = withStation(weatherFor(now, { code: 0 }), {
+      hasRain: true,
+      rainRate: 1,
+      hasSolar: true,
+      solarWM2: clear,
+    });
+    expect(sceneFor(input({ now, location: HALIFAX, weather })).conditions).toBe("rain");
+  });
+
+  test("a solar sensor without a reading leaves the conditions to Open-Meteo", () => {
+    expect(reading(3, clear, { hasSolar: false })).toBe("overcast");
+    expect(reading(0, 0, { hasSolar: false })).toBe("none");
+  });
+
+  test("without a location the conditions stay Open-Meteo's", () => {
+    expect(reading(3, clear, { location: null })).toBe("overcast");
+  });
+
+  test("a snapshot without a station block leaves the conditions to Open-Meteo", () => {
+    expect(sceneFor(input({ now, location: HALIFAX, weather: weatherFor(now, { code: 3 }) })).conditions).toBe(
+      "overcast",
+    );
+  });
+
+  test("dusk is left to Open-Meteo", () => {
+    const options = { sunset: "12:20" };
+    expect(sceneFor(input({ now, weather: weatherFor(now, options) })).sky).toBe("dusk");
+    expect(reading(3, clear, options)).toBe("overcast");
+    expect(reading(0, 0, options)).toBe("none");
+  });
+
+  test("night is left to Open-Meteo", () => {
+    const options = { sunset: "11:00" };
+    expect(sceneFor(input({ now, weather: weatherFor(now, options) })).sky).toBe("night");
+    expect(reading(3, clear, options)).toBe("overcast");
+    expect(reading(0, 0, options)).toBe("none");
+  });
+
+  test("the sun must be at least 10 degrees above the horizon", () => {
+    const options = { sunrise: "04:00", sunset: "21:00" };
+    const elevation = (d: Date) => solarElevation(d, HALIFAX.latitude, HALIFAX.longitude);
+    let minute = at(2026, 7, 15, 5, 0);
+    while (elevation(minute) < 10) minute = new Date(minute.getTime() + 60 * 1000);
+    const before = new Date(minute.getTime() - 60 * 1000);
+    expect(elevation(before)).toBeLessThan(10);
+    for (const d of [before, minute]) expect(sceneFor(input({ now: d, weather: weatherFor(d, options) })).sky).toBe("day");
+
+    // Open-Meteo says overcast at both times; a full sun clears the sky only from 10 degrees.
+    const full = (d: Date) => clearSkyIrradiance(elevation(d));
+    expect(reading(3, full(before), { ...options, at: before })).toBe("overcast");
+    expect(reading(3, full(minute), { ...options, at: minute })).toBe("none");
+  });
+});
+
+describe("sceneFor wind", () => {
+  const now = at(2026, 7, 15);
+  const windy = (speed: number, { gust, units = "metric" }: { gust?: number; units?: string } = {}) => {
+    const base = { ...withCurrent(weatherFor(now), { windSpeed: speed }), units };
+    return sceneFor(input({ now, weather: gust === undefined ? base : withStation(base, { windGust: gust }) })).wind;
+  };
+
+  test.each([
+    [0, "calm"],
+    [9.9, "calm"],
+    [10, "breeze"],
+    [29.9, "breeze"],
+    [30, "windy"],
+    [49.9, "windy"],
+    [50, "strong"],
+    [90, "strong"],
+  ])("%s km/h is %s", (speed, level) => {
+    expect(windy(speed)).toBe(level);
+  });
+
+  test.each([
+    [6.2, "calm"],
+    [6.22, "breeze"],
+    [18.6, "breeze"],
+    [18.7, "windy"],
+    [31, "windy"],
+    [31.1, "strong"],
+  ])("%s mph is %s", (speed, level) => {
+    expect(windy(speed, { units: "imperial" })).toBe(level);
+  });
+
+  test("the wind in miles per hour is not read as kilometres per hour", () => {
+    expect(windy(20, { units: "imperial" })).toBe("windy");
+    expect(windy(20)).toBe("breeze");
+  });
+
+  test("a gust above the wind decides, in either units", () => {
+    expect(windy(5, { gust: 35 })).toBe("windy");
+    expect(windy(5, { gust: 60 })).toBe("strong");
+    expect(windy(3, { gust: 20, units: "imperial" })).toBe("windy");
+  });
+
+  test("a gust below the wind does not calm it", () => {
+    expect(windy(40, { gust: 12 })).toBe("windy");
+    expect(windy(40, { gust: 0 })).toBe("windy");
+  });
+
+  test("with no weather the air is calm", () => {
+    expect(sceneFor(input({ now, weather: null })).wind).toBe("calm");
+  });
+});
+
+describe("sceneFor tree leaves", () => {
+  test.each([
+    [1, false],
+    [2, false],
+    [3, true],
+    [4, true],
+    [5, true],
+    [6, true],
+    [7, true],
+    [8, true],
+    [9, true],
+    [10, true],
+    [11, true],
+    [12, false],
+  ])("in month %i the tree has leaves: %s", (month, leaves) => {
+    expect(sceneFor(input({ now: at(2026, month, 15) })).leaves).toBe(leaves);
+  });
+
+  test("the tree is bare from the first of December to the end of February", () => {
+    expect(sceneFor(input({ now: at(2026, 11, 30) })).leaves).toBe(true);
+    expect(sceneFor(input({ now: at(2026, 12, 1) })).leaves).toBe(false);
+    expect(sceneFor(input({ now: at(2026, 2, 28) })).leaves).toBe(false);
+    expect(sceneFor(input({ now: at(2026, 3, 1) })).leaves).toBe(true);
   });
 });
