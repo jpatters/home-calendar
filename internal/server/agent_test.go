@@ -23,6 +23,7 @@ import (
 	"github.com/jpatters/home-calendar/internal/hobbies"
 	"github.com/jpatters/home-calendar/internal/memories"
 	"github.com/jpatters/home-calendar/internal/secrets"
+	"github.com/jpatters/home-calendar/internal/timers"
 	"github.com/jpatters/home-calendar/internal/types"
 	"github.com/jpatters/home-calendar/internal/voices"
 )
@@ -231,7 +232,11 @@ func startServerWith(t *testing.T, dir string, enabled bool, authIssuer string, 
 	if err != nil {
 		t.Fatalf("diary.Open: %v", err)
 	}
-	opts := Options{Config: store, Secrets: sec, Memories: mem, Voices: vs, Hobbies: hs, Diary: ds, ChatGPTIssuer: authIssuer}
+	ts, err := timers.Open(timers.PathFor(configPath))
+	if err != nil {
+		t.Fatalf("timers.Open: %v", err)
+	}
+	opts := Options{Config: store, Secrets: sec, Memories: mem, Voices: vs, Hobbies: hs, Diary: ds, Timers: ts, ChatGPTIssuer: authIssuer}
 	if edit != nil {
 		edit(&opts)
 	}

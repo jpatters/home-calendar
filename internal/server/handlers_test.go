@@ -25,6 +25,7 @@ import (
 	"github.com/jpatters/home-calendar/internal/secrets"
 	"github.com/jpatters/home-calendar/internal/snowday"
 	"github.com/jpatters/home-calendar/internal/tide"
+	"github.com/jpatters/home-calendar/internal/timers"
 	"github.com/jpatters/home-calendar/internal/types"
 	"github.com/jpatters/home-calendar/internal/voices"
 	"github.com/jpatters/home-calendar/internal/weather"
@@ -725,7 +726,11 @@ func TestPoolTargetReturnsAndBroadcastsNewSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatalf("diary.Open: %v", err)
 	}
-	srv, handler, err := New(ctx, Options{Config: store, Secrets: sec, Memories: mem, Voices: vs, Hobbies: hs, Diary: ds})
+	ts, err := timers.Open(filepath.Join(t.TempDir(), "timers.json"))
+	if err != nil {
+		t.Fatalf("timers.Open: %v", err)
+	}
+	srv, handler, err := New(ctx, Options{Config: store, Secrets: sec, Memories: mem, Voices: vs, Hobbies: hs, Diary: ds, Timers: ts})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}

@@ -24,6 +24,7 @@ import (
 	"github.com/jpatters/home-calendar/internal/secrets"
 	"github.com/jpatters/home-calendar/internal/snowday"
 	"github.com/jpatters/home-calendar/internal/tide"
+	"github.com/jpatters/home-calendar/internal/timers"
 	"github.com/jpatters/home-calendar/internal/types"
 	"github.com/jpatters/home-calendar/internal/voices"
 	"github.com/jpatters/home-calendar/internal/weather"
@@ -80,10 +81,19 @@ type Server struct {
 	hub            *Hub
 	rootCtx        context.Context
 	// stopHobbies ends the hobby schedule; hobbiesStopped closes once it has.
-	stopHobbies      context.CancelFunc
-	hobbiesStopped   chan struct{}
-	stopDiary        context.CancelFunc
-	diaryStopped     chan struct{}
+	stopHobbies    context.CancelFunc
+	hobbiesStopped chan struct{}
+	stopDiary      context.CancelFunc
+	diaryStopped   chan struct{}
+	timers         *timerHolder
+	// announceMu guards announceQueue, the ended timers waiting to be
+	// announced in order; announceReady wakes the announcer. stopTimers ends
+	// the timers loop and the announcer, and timersStopped counts them.
+	announceMu       sync.Mutex
+	announceQueue    []types.Timer
+	announceReady    chan struct{}
+	stopTimers       context.CancelFunc
+	timersStopped    sync.WaitGroup
 	geocode          func(ctx context.Context, query string) ([]weather.GeoResult, error)
 	teamSearch       func(ctx context.Context, query string) ([]baseball.TeamResult, error)
 	hockeyTeamSearch func(ctx context.Context, query string) ([]hockey.TeamResult, error)
@@ -98,6 +108,7 @@ type Options struct {
 	Voices   *voices.Store
 	Hobbies  *hobbies.Store
 	Diary    *diary.Store
+	Timers   *timers.Store
 	// Now is the server's clock; nil means time.Now.
 	Now func() time.Time
 	// ChatGPTIssuer is the Sign in with ChatGPT authorization server; empty
@@ -120,6 +131,12 @@ type Options struct {
 	// lightsRetry, when set, replaces how long the lights watcher waits
 	// before trying Home Assistant again.
 	lightsRetry time.Duration
+	// timerEvery, when set, replaces how often the timers are brought up to
+	// date.
+	timerEvery time.Duration
+	// announceRetry, when set, replaces the first wait before an
+	// announcement is tried again.
+	announceRetry time.Duration
 }
 
 func New(ctx context.Context, o Options) (*Server, http.Handler, error) {
@@ -134,6 +151,15 @@ func New(ctx context.Context, o Options) (*Server, http.Handler, error) {
 	}
 	if o.Diary == nil {
 		return nil, nil, errors.New("server: a diary store is required")
+	}
+	if o.Timers == nil {
+		return nil, nil, errors.New("server: a timers store is required")
+	}
+	if o.timerEvery <= 0 {
+		o.timerEvery = timerCheckEvery
+	}
+	if o.announceRetry <= 0 {
+		o.announceRetry = defaultAnnounceRetry
 	}
 	if o.hobbyEvery <= 0 {
 		o.hobbyEvery = inventCheckEvery
@@ -159,6 +185,9 @@ func New(ctx context.Context, o Options) (*Server, http.Handler, error) {
 		rootCtx:  ctx,
 		screen:   &screen{hub: hub, now: o.Now},
 		room:     &room{hub: hub},
+		timers:   &timerHolder{store: o.Timers, hub: hub, now: o.Now},
+		// One wake-up is enough: the announcer empties the queue each time.
+		announceReady: make(chan struct{}, 1),
 	}
 	s.watcher = homeassistant.NewWatcher(homeassistant.WatcherOptions{
 		OnChange: s.room.Update,
@@ -224,6 +253,17 @@ func New(ctx context.Context, o Options) (*Server, http.Handler, error) {
 		defer close(s.diaryStopped)
 		s.scheduleDiary(diaryCtx, o.diaryEvery)
 	}()
+	timersCtx, stopTimers := context.WithCancel(ctx)
+	s.stopTimers = stopTimers
+	s.timersStopped.Add(2)
+	go func() {
+		defer s.timersStopped.Done()
+		s.runTimers(timersCtx, o.timerEvery)
+	}()
+	go func() {
+		defer s.timersStopped.Done()
+		s.runAnnouncer(timersCtx, o.announceRetry)
+	}()
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/config", s.handleGetConfig)
@@ -267,6 +307,9 @@ func New(ctx context.Context, o Options) (*Server, http.Handler, error) {
 	mux.HandleFunc("DELETE /api/agent/auth/reminders", s.handleDeleteReminders)
 	mux.HandleFunc("GET /api/agent/reminders/lists", s.handleGetReminderLists)
 	mux.HandleFunc("GET /api/agent/home-assistant/lights", s.handleGetRoomLights)
+	mux.HandleFunc("GET /api/agent/home-assistant/satellites", s.handleGetSatellites)
+	mux.HandleFunc("GET /api/timers", s.handleGetTimers)
+	mux.HandleFunc("DELETE /api/timers/{id}", s.handleDismissTimer)
 	mux.HandleFunc("GET /api/agent/memories", s.handleListMemories)
 	mux.HandleFunc("POST /api/agent/memories", s.handleAddMemory)
 	mux.HandleFunc("PUT /api/agent/memories/{id}", s.handleUpdateMemory)
@@ -296,12 +339,14 @@ func New(ctx context.Context, o Options) (*Server, http.Handler, error) {
 	return s, logging(mux), nil
 }
 
-// Shutdown stops background fetchers.
+// Shutdown stops background fetchers and schedules.
 func (s *Server) Shutdown() {
 	s.stopHobbies()
 	s.stopDiary()
+	s.stopTimers()
 	<-s.hobbiesStopped
 	<-s.diaryStopped
+	s.timersStopped.Wait()
 	s.logSaves.Wait()
 	s.watcher.Stop()
 	s.ical.Stop()
