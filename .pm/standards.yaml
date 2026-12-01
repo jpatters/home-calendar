@@ -1,0 +1,38 @@
+# The level that is in force. It must be one of the keys of "levels".
+rigor: standard
+
+# A gate that runs longer than this fails.
+gate_timeout_seconds: 600
+
+levels:
+  prototype:
+    review: none
+    gates:
+      - name: test-go
+        command: go test ./...
+      - name: test-web
+        command: cd web && npm test
+  standard:
+    review: One reviewer after integration.
+    gates:
+      - name: test-go
+        command: go test ./...
+      - name: test-web
+        command: cd web && npm test
+      - name: lint
+        command: go vet ./...
+      - name: typecheck
+        command: cd web && npm run build
+  strict:
+    review: >-
+      One reviewer on the highest tier at high effort after integration.
+      Consult the owner of each touched area before work starts.
+    gates:
+      - name: test-go
+        command: go test ./...
+      - name: test-web
+        command: cd web && npm test
+      - name: lint
+        command: go vet ./...
+      - name: typecheck
+        command: cd web && npm run build

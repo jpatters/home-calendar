@@ -15,6 +15,18 @@ type Frame struct {
 	SnowDay  *types.SnowDaySnapshot  `json:"snowday,omitempty"`
 	Tide     *types.TideSnapshot     `json:"tide,omitempty"`
 	Baseball *types.BaseballSnapshot `json:"baseball,omitempty"`
+	Hockey   *types.HockeySnapshot   `json:"hockey,omitempty"`
+	Pool     *types.PoolSnapshot     `json:"pool,omitempty"`
+	HotTub   *types.HotTubSnapshot   `json:"hottub,omitempty"`
+	Agent    *types.AgentSnapshot    `json:"agent,omitempty"`
+	Screen   *types.ScreenCard       `json:"screen,omitempty"`
+	Room     *types.Room             `json:"room,omitempty"`
+	// Hobbies is a pointer so an empty list is sent as [] and an unset one
+	// not at all.
+	Hobbies *[]types.InventedHobby `json:"hobbies,omitempty"`
+	// Timers is every timer with the server's time, in timers frames and the
+	// snapshot.
+	Timers *types.Timers `json:"timers,omitempty"`
 }
 
 // Hub fans out frames to every connected WebSocket client. Each client owns a

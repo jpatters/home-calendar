@@ -9,7 +9,10 @@ import (
 
 	"github.com/jpatters/home-calendar/internal/baseball"
 	"github.com/jpatters/home-calendar/internal/config"
+	"github.com/jpatters/home-calendar/internal/hockey"
+	"github.com/jpatters/home-calendar/internal/hottub"
 	"github.com/jpatters/home-calendar/internal/ical"
+	"github.com/jpatters/home-calendar/internal/pool"
 	"github.com/jpatters/home-calendar/internal/snowday"
 	"github.com/jpatters/home-calendar/internal/tide"
 	"github.com/jpatters/home-calendar/internal/types"
@@ -27,6 +30,9 @@ func TestRestartFetchersBroadcastsClearingFrameWhenWidgetsDisabled(t *testing.T)
 	cfg.Tide.Enabled = false
 	cfg.SnowDay.Enabled = false
 	cfg.Baseball.Enabled = false
+	cfg.Hockey.Enabled = false
+	cfg.Pool.Enabled = false
+	cfg.HotTub.Enabled = false
 	cfg.Display.CalendarEnabled = false
 	if _, err := store.Replace(cfg); err != nil {
 		t.Fatalf("Replace: %v", err)
@@ -46,11 +52,20 @@ func TestRestartFetchersBroadcastsClearingFrameWhenWidgetsDisabled(t *testing.T)
 	srv.snowday = snowday.New(func(snap *types.SnowDaySnapshot) {
 		hub.Broadcast(Frame{Type: "snowday", SnowDay: snap})
 	})
-	srv.tide = tide.New(func(snap *types.TideSnapshot) {
+	srv.tide = tide.New("", func(snap *types.TideSnapshot) {
 		hub.Broadcast(Frame{Type: "tide", Tide: snap})
 	})
 	srv.baseball = baseball.New("", func(snap *types.BaseballSnapshot) {
 		hub.Broadcast(Frame{Type: "baseball", Baseball: snap})
+	})
+	srv.hockey = hockey.New("", func(snap *types.HockeySnapshot) {
+		hub.Broadcast(Frame{Type: "hockey", Hockey: snap})
+	})
+	srv.pool = pool.New(func(snap *types.PoolSnapshot) {
+		hub.Broadcast(Frame{Type: "pool", Pool: snap})
+	})
+	srv.hottub = hottub.New(func(snap *types.HotTubSnapshot) {
+		hub.Broadcast(Frame{Type: "hottub", HotTub: snap})
 	})
 
 	client := hub.register()
@@ -58,7 +73,7 @@ func TestRestartFetchersBroadcastsClearingFrameWhenWidgetsDisabled(t *testing.T)
 
 	srv.restartFetchers(cfg)
 
-	got := collectFrameTypes(t, client, 5, 500*time.Millisecond)
+	got := collectFrameTypes(t, client, 8, 500*time.Millisecond)
 	if !got["weather"] {
 		t.Errorf("missing clearing frame for weather")
 	}
@@ -74,6 +89,15 @@ func TestRestartFetchersBroadcastsClearingFrameWhenWidgetsDisabled(t *testing.T)
 	if !got["baseball"] {
 		t.Errorf("missing clearing frame for baseball")
 	}
+	if !got["hockey"] {
+		t.Errorf("missing clearing frame for hockey")
+	}
+	if !got["pool"] {
+		t.Errorf("missing clearing frame for pool")
+	}
+	if !got["hottub"] {
+		t.Errorf("missing clearing frame for hottub")
+	}
 }
 
 func TestRestartFetchersClearingFrameCarriesNilSnapshot(t *testing.T) {
@@ -86,6 +110,7 @@ func TestRestartFetchersClearingFrameCarriesNilSnapshot(t *testing.T) {
 	cfg.Weather.Enabled = false
 	cfg.Tide.Enabled = true
 	cfg.SnowDay.Enabled = true
+	cfg.Pool.Enabled = false
 	cfg.Display.CalendarEnabled = true
 	if _, err := store.Replace(cfg); err != nil {
 		t.Fatalf("Replace: %v", err)
@@ -105,11 +130,20 @@ func TestRestartFetchersClearingFrameCarriesNilSnapshot(t *testing.T) {
 	srv.snowday = snowday.New(func(snap *types.SnowDaySnapshot) {
 		hub.Broadcast(Frame{Type: "snowday", SnowDay: snap})
 	})
-	srv.tide = tide.New(func(snap *types.TideSnapshot) {
+	srv.tide = tide.New("", func(snap *types.TideSnapshot) {
 		hub.Broadcast(Frame{Type: "tide", Tide: snap})
 	})
 	srv.baseball = baseball.New("", func(snap *types.BaseballSnapshot) {
 		hub.Broadcast(Frame{Type: "baseball", Baseball: snap})
+	})
+	srv.hockey = hockey.New("", func(snap *types.HockeySnapshot) {
+		hub.Broadcast(Frame{Type: "hockey", Hockey: snap})
+	})
+	srv.pool = pool.New(func(snap *types.PoolSnapshot) {
+		hub.Broadcast(Frame{Type: "pool", Pool: snap})
+	})
+	srv.hottub = hottub.New(func(snap *types.HotTubSnapshot) {
+		hub.Broadcast(Frame{Type: "hottub", HotTub: snap})
 	})
 
 	client := hub.register()

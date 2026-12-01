@@ -1,13 +1,38 @@
 import { useEffect, useRef, useState } from "react";
 import type {
+  AgentSnapshot,
   BaseballSnapshot,
   CalendarEvent,
   Config,
+  HockeySnapshot,
+  HotTubSnapshot,
+  InventedHobby,
+  PoolSnapshot,
+  Room,
+  ScreenCard,
   SnowDaySnapshot,
   TideSnapshot,
+  Timer,
+  Timers,
   WSFrame,
   WeatherSnapshot,
 } from "./types";
+
+/**
+ * The timers, with how many milliseconds the server's clock is ahead of this
+ * browser's when they arrived, so a countdown can follow the server's time.
+ */
+export interface LiveTimers {
+  list: Timer[];
+  serverOffsetMs: number;
+}
+
+const NO_TIMERS: LiveTimers = { list: [], serverOffsetMs: 0 };
+
+function liveTimers(t: Timers | undefined): LiveTimers {
+  if (!t) return NO_TIMERS;
+  return { list: t.timers ?? [], serverOffsetMs: Date.parse(t.now) - Date.now() };
+}
 
 export interface LiveData {
   ready: boolean;
@@ -18,7 +43,20 @@ export interface LiveData {
   snowday: SnowDaySnapshot | null;
   tide: TideSnapshot | null;
   baseball: BaseballSnapshot | null;
+  hockey: HockeySnapshot | null;
+  pool: PoolSnapshot | null;
+  hottub: HotTubSnapshot | null;
+  agent: AgentSnapshot | null;
+  screen: ScreenCard | null;
+  /** The hobbies Ziggy invented, oldest first. */
+  hobbies: InventedHobby[];
+  /** Whether Ziggy's room is dark; lit until the server says otherwise. */
+  room: Room;
+  /** Ziggy's timers, running and ended. */
+  timers: LiveTimers;
 }
+
+const LIT: Room = { dark: false };
 
 const INITIAL: LiveData = {
   ready: false,
@@ -29,6 +67,14 @@ const INITIAL: LiveData = {
   snowday: null,
   tide: null,
   baseball: null,
+  hockey: null,
+  pool: null,
+  hottub: null,
+  agent: null,
+  screen: null,
+  hobbies: [],
+  room: LIT,
+  timers: NO_TIMERS,
 };
 
 export function useLiveData(): LiveData {
@@ -71,6 +117,14 @@ export function useLiveData(): LiveData {
                 snowday: frame.snowday ?? null,
                 tide: frame.tide ?? null,
                 baseball: frame.baseball ?? null,
+                hockey: frame.hockey ?? null,
+                pool: frame.pool ?? null,
+                hottub: frame.hottub ?? null,
+                agent: frame.agent ?? null,
+                screen: frame.screen ?? null,
+                hobbies: frame.hobbies ?? [],
+                room: frame.room ?? LIT,
+                timers: liveTimers(frame.timers),
               };
             case "calendar":
               return { ...s, events: frame.events ?? [] };
@@ -82,6 +136,22 @@ export function useLiveData(): LiveData {
               return { ...s, tide: frame.tide ?? null };
             case "baseball":
               return { ...s, baseball: frame.baseball ?? null };
+            case "hockey":
+              return { ...s, hockey: frame.hockey ?? null };
+            case "pool":
+              return { ...s, pool: frame.pool ?? null };
+            case "hottub":
+              return { ...s, hottub: frame.hottub ?? null };
+            case "agent":
+              return { ...s, agent: frame.agent ?? null };
+            case "screen":
+              return { ...s, screen: frame.screen ?? null };
+            case "hobbies":
+              return { ...s, hobbies: frame.hobbies ?? [] };
+            case "room":
+              return { ...s, room: frame.room ?? LIT };
+            case "timers":
+              return { ...s, timers: liveTimers(frame.timers) };
             case "config":
               return { ...s, config: frame.config };
             default:

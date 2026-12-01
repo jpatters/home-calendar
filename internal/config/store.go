@@ -7,11 +7,14 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/jpatters/home-calendar/internal/homeassistant"
 	"github.com/jpatters/home-calendar/internal/types"
 )
 
@@ -65,6 +68,12 @@ func backfillEnabledFlags(raw []byte, c *types.Config) {
 		Baseball *struct {
 			Enabled *bool `json:"enabled"`
 		} `json:"baseball"`
+		Hockey *struct {
+			Enabled *bool `json:"enabled"`
+		} `json:"hockey"`
+		Pool *struct {
+			Enabled *bool `json:"enabled"`
+		} `json:"pool"`
 		Display *struct {
 			CalendarEnabled *bool `json:"calendarEnabled"`
 			ClockEnabled    *bool `json:"clockEnabled"`
@@ -85,6 +94,12 @@ func backfillEnabledFlags(raw []byte, c *types.Config) {
 	if probe.Baseball == nil || probe.Baseball.Enabled == nil {
 		c.Baseball.Enabled = true
 	}
+	if probe.Hockey == nil || probe.Hockey.Enabled == nil {
+		c.Hockey.Enabled = true
+	}
+	if probe.Pool == nil || probe.Pool.Enabled == nil {
+		c.Pool.Enabled = true
+	}
 	if probe.Display == nil || probe.Display.CalendarEnabled == nil {
 		c.Display.CalendarEnabled = true
 	}
@@ -99,10 +114,14 @@ func (s *Store) Get() types.Config {
 	return cloneConfig(s.cfg)
 }
 
+// Replace swaps in a new config. The stored layout is kept: it is only
+// changed through SetLayout, so a client holding an older copy of the config
+// cannot wipe a layout saved since.
 func (s *Store) Replace(c types.Config) (types.Config, error) {
 	c = normalize(c)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	c.Layout = s.cfg.Layout
 	if err := s.save(c); err != nil {
 		return types.Config{}, err
 	}
@@ -151,9 +170,6 @@ func normalize(c types.Config) types.Config {
 	if c.Tide.Units == "" {
 		c.Tide.Units = d.Tide.Units
 	}
-	if c.Tide.Timezone == "" {
-		c.Tide.Timezone = d.Tide.Timezone
-	}
 	if c.Display.DefaultView == "" {
 		c.Display.DefaultView = d.Display.DefaultView
 	}
@@ -169,10 +185,77 @@ func normalize(c types.Config) types.Config {
 	if c.Display.BaseballRefreshSeconds <= 0 {
 		c.Display.BaseballRefreshSeconds = d.Display.BaseballRefreshSeconds
 	}
+	if c.Display.HockeyRefreshSeconds <= 0 {
+		c.Display.HockeyRefreshSeconds = d.Display.HockeyRefreshSeconds
+	}
+	if c.Display.PoolRefreshSeconds <= 0 {
+		c.Display.PoolRefreshSeconds = d.Display.PoolRefreshSeconds
+	}
+	if c.Display.HotTubRefreshSeconds <= 0 {
+		c.Display.HotTubRefreshSeconds = d.Display.HotTubRefreshSeconds
+	}
+	c.HotTub.Host = strings.TrimSpace(c.HotTub.Host)
+	if c.Pool.DeviceURL == "" {
+		c.Pool.DeviceURL = d.Pool.DeviceURL
+	}
 	c.Baseball.TeamName = strings.TrimSpace(c.Baseball.TeamName)
 	c.Baseball.TeamAbbr = strings.TrimSpace(c.Baseball.TeamAbbr)
+	c.Hockey.TeamAbbr = strings.ToUpper(strings.TrimSpace(c.Hockey.TeamAbbr))
+	c.Hockey.TeamName = strings.TrimSpace(c.Hockey.TeamName)
 	c.Display = normalizeDisplayTheme(c.Display, d.Display)
+	c.Agent = normalizeAgent(c.Agent, d.Agent)
 	return c
+}
+
+var validEfforts = map[string]struct{}{
+	"none": {}, "minimal": {}, "low": {}, "medium": {}, "high": {}, "xhigh": {}, "max": {},
+}
+
+func normalizeAgent(cur, def types.Agent) types.Agent {
+	cur.Model = strings.TrimSpace(cur.Model)
+	if cur.Model == "" {
+		cur.Model = def.Model
+	}
+	cur.HobbyModel = strings.TrimSpace(cur.HobbyModel)
+	if cur.HobbyModel == "" {
+		cur.HobbyModel = def.HobbyModel
+	}
+	if _, ok := validEfforts[cur.Effort]; !ok {
+		cur.Effort = def.Effort
+	}
+	if !validClock(cur.QuietStart) {
+		cur.QuietStart = def.QuietStart
+	}
+	if !validClock(cur.QuietEnd) {
+		cur.QuietEnd = def.QuietEnd
+	}
+	cur.VoiceDelayMs = min(max(cur.VoiceDelayMs, 0), maxVoiceDelayMs)
+	cur.ReminderLists = uniqueIDs(cur.ReminderLists)
+	cur.RoomLights = uniqueIDs(cur.RoomLights)
+	cur.AnnounceDevice = strings.TrimSpace(cur.AnnounceDevice)
+	if !homeassistant.IsSatelliteID(cur.AnnounceDevice) {
+		cur.AnnounceDevice = ""
+	}
+	return cur
+}
+
+// uniqueIDs trims ids, drops blanks and repeats and never returns nil.
+func uniqueIDs(ids []string) []string {
+	out := []string{}
+	for _, id := range ids {
+		if id = strings.TrimSpace(id); id != "" && !slices.Contains(out, id) {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+const maxVoiceDelayMs = 10000
+
+// validClock reports whether s is a 24-hour "HH:MM" time.
+func validClock(s string) bool {
+	_, err := time.Parse("15:04", s)
+	return err == nil && len(s) == 5
 }
 
 var validPalettes = map[string]struct{}{
@@ -214,5 +297,25 @@ func cloneConfig(c types.Config) types.Config {
 	cals := make([]types.Calendar, len(c.Calendars))
 	copy(cals, c.Calendars)
 	c.Calendars = cals
+	if c.Layout != nil {
+		c.Layout = append(json.RawMessage(nil), c.Layout...)
+	}
 	return c
+}
+
+// SetLayout stores the display layout. A nil layout clears it so the display
+// falls back to its default arrangement.
+func (s *Store) SetLayout(layout json.RawMessage) (types.Config, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c := cloneConfig(s.cfg)
+	c.Layout = append(json.RawMessage(nil), layout...)
+	if len(c.Layout) == 0 {
+		c.Layout = nil
+	}
+	if err := s.save(c); err != nil {
+		return types.Config{}, err
+	}
+	s.cfg = c
+	return cloneConfig(c), nil
 }
