@@ -94,7 +94,22 @@ func (s *Server) handleListDiary(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleDeleteDiaryEntry(w http.ResponseWriter, r *http.Request) {
 	date := r.PathValue("date")
+	// Tonight's entry is marked deleted before it is, so a schedule check
+	// between the two can't write it again; the mark goes back if the delete
+	// fails.
+	var marked bool
+	var before string
+	if date == diary.DateFor(s.now().In(time.Local)) {
+		s.modelMu.Lock()
+		marked, before, s.diaryDeleted = true, s.diaryDeleted, date
+		s.modelMu.Unlock()
+	}
 	err := s.diary.Delete(date)
+	if err != nil && marked {
+		s.modelMu.Lock()
+		s.diaryDeleted = before
+		s.modelMu.Unlock()
+	}
 	switch {
 	case errors.Is(err, diary.ErrNotFound):
 		writeError(w, http.StatusNotFound, err.Error())
@@ -103,11 +118,6 @@ func (s *Server) handleDeleteDiaryEntry(w http.ResponseWriter, r *http.Request) 
 		log.Printf("diary: delete: %v", err)
 		writeError(w, http.StatusInternalServerError, "The diary entry couldn't be deleted.")
 		return
-	}
-	if date == diary.DateFor(s.now().In(time.Local)) {
-		s.modelMu.Lock()
-		s.diaryDeleted = date
-		s.modelMu.Unlock()
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -135,6 +145,11 @@ func (s *Server) handleWriteDiary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.releaseModel()
+	// The schedule may have written the entry since the check above.
+	if s.diary.Has(date) {
+		writeError(w, http.StatusConflict, fmt.Sprintf("Ziggy has already written the diary entry for %s. Delete it first to have him write it again.", date))
+		return
+	}
 	// The household's root context, not the request's: an entry that is
 	// already being written is kept even if the admin page is closed.
 	e, err := s.writeDiary(s.rootCtx, now)
@@ -234,6 +249,12 @@ func (s *Server) writeDiary(ctx context.Context, now time.Time) (diary.Entry, er
 	e.Written = s.now()
 	if err := s.diary.Add(e, covered); err != nil {
 		return diary.Entry{}, err
+	}
+	// The store keeps the text on one line and the time in UTC.
+	for _, kept := range s.diary.Recent(diary.MaxEntries) {
+		if kept.Date == e.Date {
+			return kept, nil
+		}
 	}
 	return e, nil
 }
