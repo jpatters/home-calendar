@@ -4,11 +4,12 @@ import { MemoryRouter } from "react-router-dom";
 import VoicesPanel from "./VoicesPanel";
 import Admin from "./Admin";
 import { buildConfig, buildLive } from "../display/displayFixtures";
-import type { Voice } from "../types";
+import type { Calendar, Voice } from "../types";
 
 type Handler = (init?: RequestInit, id?: string) => Response | Promise<Response>;
 
 let voices: Voice[] = [];
+let calendars: Calendar[] = [];
 let routes: Record<string, Handler> = {};
 const fetchMock = vi.fn();
 
@@ -20,8 +21,16 @@ function bodyOf<T>(init?: RequestInit): T {
   return JSON.parse(String(init?.body)) as T;
 }
 
-function voice(id: string, name = "", heard = 1, clips: string[] = []): Voice {
-  return { id, name, heard, firstHeard: "2026-11-20T10:00:00Z", lastHeard: "2026-11-28T10:00:00Z", clips };
+function voice(id: string, name = "", heard = 1, clips: string[] = [], calendarIds: string[] = []): Voice {
+  return {
+    id,
+    name,
+    heard,
+    firstHeard: "2026-11-20T10:00:00Z",
+    lastHeard: "2026-11-28T10:00:00Z",
+    clips,
+    calendars: calendarIds,
+  };
 }
 
 function mergeInto(from: string, into: string) {
@@ -37,6 +46,12 @@ function mergeInto(from: string, into: string) {
 function defaultRoutes(): Record<string, Handler> {
   return {
     "GET /api/voices": () => json({ voices }),
+    "GET /api/config": () => json({ ...buildConfig(), calendars }),
+    "PUT /api/voices/:id": (init, id) => {
+      const { calendars: ids } = bodyOf<{ calendars: string[] }>(init);
+      voices = voices.map((v) => (v.id === id ? { ...v, calendars: ids } : v));
+      return json(voices.find((v) => v.id === id));
+    },
     "POST /api/voices/:id/merge": (init, id) => {
       mergeInto(id!, bodyOf<{ into: string }>(init).into);
       return new Response(null, { status: 204 });
@@ -50,6 +65,7 @@ function defaultRoutes(): Record<string, Handler> {
 
 beforeEach(() => {
   voices = [];
+  calendars = [];
   routes = defaultRoutes();
   fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
     const path = new URL(String(url), "http://localhost").pathname;
@@ -284,6 +300,100 @@ describe("VoicesPanel", () => {
     routes["GET /api/voices"] = () => json({ error: "boom" }, 500);
     render(<VoicesPanel />);
     expect(await screen.findByText(/couldn't load/i)).toBeTruthy();
+  });
+
+  describe("calendars", () => {
+    const cal = (id: string, name: string): Calendar => ({ id, name, color: "#4285f4", url: "" });
+
+    beforeEach(() => {
+      calendars = [cal("c1", "Ellie"), cal("c2", "School"), cal("c3", "Family")];
+    });
+
+    test("each named voice has a checkbox per configured calendar, ticked for its own", async () => {
+      voices = [voice("v2", "Ellie", 7, [], ["c2"])];
+      render(<VoicesPanel />);
+      await screen.findByRole("listitem", { name: "Ellie" });
+
+      const group = within(await row("Ellie").findByRole("group", { name: "Calendars that are Ellie's" }));
+      const boxes = group.getAllByRole("checkbox") as HTMLInputElement[];
+      expect(boxes.map((b) => [b.labels?.[0]?.textContent, b.checked])).toEqual([
+        ["Ellie", false],
+        ["School", true],
+        ["Family", false],
+      ]);
+    });
+
+    test("unnamed voices have no calendar choices", async () => {
+      voices = [voice("v3")];
+      render(<VoicesPanel />);
+      await screen.findByRole("listitem", { name: "Unnamed voice v3" });
+
+      expect(row("Unnamed voice v3").queryByRole("group")).toBeNull();
+    });
+
+    test("a calendar id that is no longer configured isn't shown or sent back", async () => {
+      voices = [voice("v2", "Ellie", 7, [], ["gone", "c2"])];
+      render(<VoicesPanel />);
+      await screen.findByRole("listitem", { name: "Ellie" });
+      await row("Ellie").findByRole("group");
+
+      expect(row("Ellie").getAllByRole("checkbox")).toHaveLength(3);
+      await act(async () => {
+        fireEvent.click(row("Ellie").getByRole("checkbox", { name: "Ellie" }));
+      });
+
+      expect(bodyOf(sent("PUT")[0][1])).toEqual({ calendars: ["c2", "c1"] });
+    });
+
+    test("ticking and unticking a calendar saves the voice's calendars", async () => {
+      voices = [voice("v2", "Ellie", 7, [], ["c1"])];
+      render(<VoicesPanel />);
+      await screen.findByRole("listitem", { name: "Ellie" });
+      await row("Ellie").findByRole("group");
+
+      await act(async () => {
+        fireEvent.click(row("Ellie").getByRole("checkbox", { name: "School" }));
+      });
+      expect(sent("PUT")[0][0]).toBe("/api/voices/v2");
+      expect(bodyOf(sent("PUT")[0][1])).toEqual({ calendars: ["c1", "c2"] });
+      expect((row("Ellie").getByRole("checkbox", { name: "School" }) as HTMLInputElement).checked).toBe(true);
+
+      await act(async () => {
+        fireEvent.click(row("Ellie").getByRole("checkbox", { name: "Ellie" }));
+      });
+      expect(bodyOf(sent("PUT")[1][1])).toEqual({ calendars: ["c2"] });
+      expect((row("Ellie").getByRole("checkbox", { name: "Ellie" }) as HTMLInputElement).checked).toBe(false);
+    });
+
+    test("shows the server's error when the calendars can't be saved", async () => {
+      voices = [voice("v2", "Ellie")];
+      render(<VoicesPanel />);
+      await screen.findByRole("listitem", { name: "Ellie" });
+      await row("Ellie").findByRole("group");
+      routes["PUT /api/voices/:id"] = () => json({ error: "The voices couldn't be saved." }, 500);
+
+      await act(async () => {
+        fireEvent.click(row("Ellie").getByRole("checkbox", { name: "School" }));
+      });
+
+      expect(await screen.findByText("The voices couldn't be saved.")).toBeTruthy();
+      expect((row("Ellie").getByRole("checkbox", { name: "School" }) as HTMLInputElement).checked).toBe(false);
+    });
+
+    test("with no calendars configured, or the config unavailable, no choices are offered", async () => {
+      calendars = [];
+      voices = [voice("v2", "Ellie")];
+      render(<VoicesPanel />);
+      await screen.findByRole("listitem", { name: "Ellie" });
+      expect(row("Ellie").queryByRole("group")).toBeNull();
+      cleanup();
+
+      calendars = [cal("c1", "Ellie")];
+      routes["GET /api/config"] = () => json({ error: "boom" }, 500);
+      render(<VoicesPanel />);
+      await screen.findByRole("listitem", { name: "Ellie" });
+      expect(row("Ellie").queryByRole("group")).toBeNull();
+    });
   });
 
   test("is reached from the admin sidebar", async () => {

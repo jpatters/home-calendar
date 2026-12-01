@@ -15,7 +15,7 @@ Path: @/internal/voices
                               | POST /api/voices/heard {embedding, seconds, wav}
                               v
  internal/server  -- Identify(Heard) --> internal/voices  -> voices.json, voices/*.wav
-   |-- admin /api/voices: List, Rename, Merge, Delete, Clip
+   |-- admin /api/voices: List, Rename, SetCalendars, Merge, Delete, Clip
    `-- the next spoken converse takes the latest Result -> internal/agent
            situation message ("sounds like Ellie (voice v2)"), name_voice tool -> NameUnnamed,
            MarkAsked once Ziggy has been told to ask a voice's name
@@ -35,6 +35,7 @@ Path: @/internal/voices
 - Ids are `v1`, `v2`, … from a counter stored in the file, so a deleted or merged-away id is never handed out again; they are short so the model can say and pass them (`name_voice`).
 - Names are whitespace-collapsed (`strings.Fields`, so a name can't break the line Ziggy is given about the speaker) and must be 1–40 characters, else `ErrInvalid`. `Rename` (admin) merges the voice into another voice that already has the name (case-insensitively) and returns the merged voice. `NameUnnamed` (Ziggy's `name_voice`) never merges: it refuses a voice that already has a name with `ErrAlreadyNamed`, so Ziggy can't overwrite a name the household set, and a name another voice already has with `ErrNameTaken`, whose sentence tells Ziggy a grown-up can merge the two voices in the calendar's settings; only an admin can join two voices.
 - `Merge(from, into)` adds `from`'s hearings, samples and clips to `into`, widens its first/last heard times, and gives it `from`'s name only if it has none. Samples and clips carry no times of their own, so the two lists are concatenated with the less recently heard voice's first (`from`'s on a tie) and then capped to `MaxSamples` / `MaxClips`: the caps drop the staler voice's entries first, and `Voice.Clips` stays oldest first except where two voices' hearing periods overlapped.
+- `Voice.Calendars` lists the ids of the configured calendars that are a named voice's person's. `SetCalendars(id, ids)` replaces the list (ids trimmed, blanks and duplicates dropped, order kept) and refuses an unnamed voice with `ErrNotNamed`; `Merge` and a merging `Rename` keep the union (the target's ids first); `Delete` drops them with the voice. The store does not know the config, so an id of a calendar that was since removed stays until the list is next set; whoever uses the list ignores such ids. `List` never returns a nil list, and a file written before calendars existed opens with none.
 - Every change goes through `update`: apply to a deep copy under the mutex, write new clip files (temp file + rename, `0600`), write `voices.json` the same way, and only then swap the copy in. If either write fails, the new clips are removed and nothing changes. Clip files no voice refers to any more (dropped past `MaxClips`, deleted, pruned) are removed after the save. A hearing that is unknown and prunes nothing writes nothing. `voices.json` is rewritten on every hearing, so it is written compact (`json.Marshal`, not indented).
 - `Open` deletes any `.wav` in the clips directory that no voice refers to: a crash between writing a clip and saving `voices.json` would otherwise leave it there forever. A failure to delete one is only logged; an unreadable clips directory fails `Open`.
 

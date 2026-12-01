@@ -254,6 +254,11 @@ export function renameVoice(id: string, name: string): Promise<Voice> {
   return voicesRequest("PUT", `/${encodeURIComponent(id)}`, { name });
 }
 
+/** Replaces the configured calendars that are a named voice's; the server refuses an unnamed voice. */
+export function setVoiceCalendars(id: string, calendars: string[]): Promise<Voice> {
+  return voicesRequest("PUT", `/${encodeURIComponent(id)}`, { calendars });
+}
+
 export function mergeVoice(id: string, into: string): Promise<void> {
   return voicesRequest("POST", `/${encodeURIComponent(id)}/merge`, { into });
 }

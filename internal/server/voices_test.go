@@ -44,6 +44,7 @@ type voiceJSON struct {
 	FirstHeard string   `json:"firstHeard"`
 	LastHeard  string   `json:"lastHeard"`
 	Clips      []string `json:"clips"`
+	Calendars  []string `json:"calendars"`
 }
 
 // Voices that sound nothing alike.
