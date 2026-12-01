@@ -3,6 +3,7 @@ import type { Agent, AgentAuth, AgentEffort } from "../types";
 import { getAgentAuth } from "../api";
 import AssistantConnection from "./AssistantConnection";
 import ReminderLists from "./ReminderLists";
+import RoomLights from "./RoomLights";
 
 interface Props {
   value: Agent;
@@ -60,6 +61,13 @@ export default function AssistantPanel({ value, onChange }: Props) {
           macURL={auth.reminders.url}
           value={value.reminderLists}
           onChange={(reminderLists) => onChange({ ...value, reminderLists })}
+        />
+      )}
+      {auth?.homeAssistant.set && (
+        <RoomLights
+          homeURL={auth.homeAssistant.url}
+          value={value.roomLights}
+          onChange={(roomLights) => onChange({ ...value, roomLights })}
         />
       )}
       <div className="form-grid">

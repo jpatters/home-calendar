@@ -125,3 +125,34 @@ describe("useLiveData invented hobbies", () => {
     expect(result.current.hobbies).toEqual([]);
   });
 });
+
+describe("useLiveData room", () => {
+  test("starts lit", () => {
+    const { result } = renderHook(() => useLiveData());
+    expect(result.current.room).toEqual({ dark: false });
+  });
+
+  test("takes the room from a snapshot frame", () => {
+    const { result } = renderHook(() => useLiveData());
+    FakeWebSocket.last!.receive(snapshot({ room: { dark: true } }));
+    expect(result.current.room).toEqual({ dark: true });
+  });
+
+  test("a snapshot frame without a room is lit", () => {
+    const { result } = renderHook(() => useLiveData());
+    FakeWebSocket.last!.receive(snapshot({ room: { dark: true } }));
+    FakeWebSocket.last!.receive(snapshot());
+    expect(result.current.room).toEqual({ dark: false });
+  });
+
+  test("a room frame darkens and lights the room, and other frames leave it alone", () => {
+    const { result } = renderHook(() => useLiveData());
+    FakeWebSocket.last!.receive(snapshot({ room: { dark: false } }));
+    FakeWebSocket.last!.receive({ type: "room", room: { dark: true } });
+    expect(result.current.room).toEqual({ dark: true });
+    FakeWebSocket.last!.receive({ type: "agent", agent: null });
+    expect(result.current.room).toEqual({ dark: true });
+    FakeWebSocket.last!.receive({ type: "room", room: { dark: false } });
+    expect(result.current.room).toEqual({ dark: false });
+  });
+});

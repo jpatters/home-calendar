@@ -17,6 +17,7 @@ function agentConfig(overrides: Partial<Agent> = {}): Agent {
     quietEnd: "07:00",
     voiceDelayMs: 0,
     reminderLists: [],
+    roomLights: [],
     ...overrides,
   };
 }
@@ -93,6 +94,12 @@ function defaultRoutes(): Record<string, Handler> {
       json([
         { id: "groc", title: "Groceries" },
         { id: "priv", title: "Private" },
+      ]),
+    "GET /api/agent/home-assistant/lights": () =>
+      json([
+        { entityId: "light.kitchen", name: "Kitchen Ceiling", area: "Kitchen" },
+        { entityId: "light.island", name: "Island Pendants", area: "Kitchen" },
+        { entityId: "switch.under_cabinet", name: "Under Cabinet", area: "" },
       ]),
     "PUT /api/config": (init) => new Response(String(init?.body), { status: 200 }),
   };
@@ -571,6 +578,90 @@ describe("AssistantPanel connection", () => {
       await release();
       expect(await lists.findByLabelText("Groceries")).toBeTruthy();
       expect(lists.queryByText("Loading lists…")).toBeNull();
+    });
+  });
+
+  describe("Lights that light Ziggy's room", () => {
+    const LEGEND = "Lights that light Ziggy's room";
+    const homeAssistant = { set: true, url: "http://ha.local:8123" };
+
+    test("offers no lights until Home Assistant is connected", async () => {
+      renderPanel();
+      await waitFor(() => group("Home Assistant"));
+      expect(screen.queryByRole("group", { name: LEGEND })).toBeNull();
+      expect(requests("GET", "/api/agent/home-assistant/lights")).toHaveLength(0);
+    });
+
+    test("once connected, lists the lights and switches with their rooms and says only Assist's are offered", async () => {
+      auth = agentAuth({ homeAssistant });
+      renderPanel();
+      const lights = await waitFor(() => group(LEGEND));
+
+      expect(await lights.findByLabelText("Kitchen Ceiling (Kitchen)")).toBeTruthy();
+      expect(lights.getByLabelText("Island Pendants (Kitchen)")).toBeTruthy();
+      expect(lights.getByLabelText("Under Cabinet")).toBeTruthy();
+      expect(lights.getByText(/exposed to Assist/)).toBeTruthy();
+    });
+
+    test("ticking a light makes it light the room and unticking takes it away", async () => {
+      auth = agentAuth({ homeAssistant });
+      const captured = renderPanel(agentConfig({ roomLights: ["light.island"] }));
+      const lights = await waitFor(() => group(LEGEND));
+      const ceiling = (await lights.findByLabelText("Kitchen Ceiling (Kitchen)")) as HTMLInputElement;
+      const island = lights.getByLabelText("Island Pendants (Kitchen)") as HTMLInputElement;
+      expect(ceiling.checked).toBe(false);
+      expect(island.checked).toBe(true);
+
+      fireEvent.click(ceiling);
+      expect(captured()?.roomLights).toEqual(["light.island", "light.kitchen"]);
+      fireEvent.click(island);
+      expect(captured()?.roomLights).toEqual([]);
+    });
+
+    test("a chosen light that Home Assistant no longer offers can still be removed", async () => {
+      auth = agentAuth({ homeAssistant });
+      const captured = renderPanel(agentConfig({ roomLights: ["light.attic"] }));
+      const lights = await waitFor(() => group(LEGEND));
+      const attic = (await lights.findByLabelText("light.attic (no longer offered)")) as HTMLInputElement;
+      expect(attic.checked).toBe(true);
+
+      fireEvent.click(attic);
+
+      expect(captured()?.roomLights).toEqual([]);
+    });
+
+    test("says so when Home Assistant has no lights to offer", async () => {
+      auth = agentAuth({ homeAssistant });
+      routes["GET /api/agent/home-assistant/lights"] = () => json([]);
+      renderPanel();
+      const lights = await waitFor(() => group(LEGEND));
+      expect(await lights.findByText(/no lights or switches/i)).toBeTruthy();
+    });
+
+    test("says so when the lights can't be loaded and offers to try again", async () => {
+      auth = agentAuth({ homeAssistant });
+      routes["GET /api/agent/home-assistant/lights"] = () =>
+        json({ error: "Couldn't reach Home Assistant at ha.local:8123." }, 502);
+      renderPanel();
+      const lights = await waitFor(() => group(LEGEND));
+      expect(await lights.findByText("Couldn't reach Home Assistant at ha.local:8123.")).toBeTruthy();
+
+      routes = defaultRoutes();
+      fireEvent.click(lights.getByRole("button", { name: "Try again" }));
+      expect(await lights.findByLabelText("Kitchen Ceiling (Kitchen)")).toBeTruthy();
+      expect(lights.queryByText(/Couldn't reach/)).toBeNull();
+    });
+
+    test("says it's loading while Home Assistant answers", async () => {
+      auth = agentAuth({ homeAssistant });
+      const release = holdRoute("GET /api/agent/home-assistant/lights");
+      renderPanel();
+      const lights = await waitFor(() => group(LEGEND));
+      expect(lights.getByText("Loading lights…")).toBeTruthy();
+
+      await release();
+      expect(await lights.findByLabelText("Kitchen Ceiling (Kitchen)")).toBeTruthy();
+      expect(lights.queryByText("Loading lights…")).toBeNull();
     });
   });
 

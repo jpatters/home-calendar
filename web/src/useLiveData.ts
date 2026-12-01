@@ -8,6 +8,7 @@ import type {
   HotTubSnapshot,
   InventedHobby,
   PoolSnapshot,
+  Room,
   ScreenCard,
   SnowDaySnapshot,
   TideSnapshot,
@@ -31,7 +32,11 @@ export interface LiveData {
   screen: ScreenCard | null;
   /** The hobbies Ziggy invented, oldest first. */
   hobbies: InventedHobby[];
+  /** Whether Ziggy's room is dark; lit until the server says otherwise. */
+  room: Room;
 }
+
+const LIT: Room = { dark: false };
 
 const INITIAL: LiveData = {
   ready: false,
@@ -48,6 +53,7 @@ const INITIAL: LiveData = {
   agent: null,
   screen: null,
   hobbies: [],
+  room: LIT,
 };
 
 export function useLiveData(): LiveData {
@@ -96,6 +102,7 @@ export function useLiveData(): LiveData {
                 agent: frame.agent ?? null,
                 screen: frame.screen ?? null,
                 hobbies: frame.hobbies ?? [],
+                room: frame.room ?? LIT,
               };
             case "calendar":
               return { ...s, events: frame.events ?? [] };
@@ -119,6 +126,8 @@ export function useLiveData(): LiveData {
               return { ...s, screen: frame.screen ?? null };
             case "hobbies":
               return { ...s, hobbies: frame.hobbies ?? [] };
+            case "room":
+              return { ...s, room: frame.room ?? LIT };
             case "config":
               return { ...s, config: frame.config };
             default:

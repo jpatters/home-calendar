@@ -1,0 +1,106 @@
+import { describe, expect, test } from "vitest";
+import { roomRects, type Rect, type RoomInput } from "./room";
+
+const base: RoomInput = { sky: "day", conditions: "none", biscuit: "nap", tick: 3, blanket: "#5b7fd6" };
+
+function lit(overrides: Partial<RoomInput> = {}): Rect[] {
+  return roomRects({ ...base, ...overrides });
+}
+
+function dark(overrides: Partial<RoomInput> = {}): Rect[] {
+  return roomRects({ ...base, ...overrides, dark: true });
+}
+
+const channels = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+
+/** WCAG relative luminance, 0 (black) to 1 (white). */
+function luminance(hex: string): number {
+  const [r, g, b] = channels(hex).map((c) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+const contrast = (a: string, b: string) => {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+};
+
+const FRAME = "#f7f3ee";
+
+// The window pane: the sky and weather drawn inside the frame.
+const PANE = { x: 10, y: 9, w: 30, h: 26 };
+// A raindrop at the bottom may reach past the pane, under the sill, so a shape
+// counts as in the pane when it starts there.
+const inPane = (r: Rect) => r.x >= PANE.x && r.x + r.w <= PANE.x + PANE.w && r.y >= PANE.y && r.y < PANE.y + PANE.h;
+const skyRows = (rects: Rect[]) => rects.filter((r) => r.x === PANE.x && r.w === PANE.w && r.h === 1);
+
+describe("roomRects with the lights off", () => {
+  test("draws the same shapes in the same places", () => {
+    const geometry = (rects: Rect[]) => rects.map(({ x, y, w, h }) => ({ x, y, w, h }));
+    expect(geometry(dark())).toEqual(geometry(lit()));
+  });
+
+  test.each(["day", "dusk", "night"] as const)("the %s sky in the window keeps its colours", (sky) => {
+    expect(skyRows(dark({ sky }))).toEqual(skyRows(lit({ sky })));
+    expect(skyRows(lit({ sky }))).toHaveLength(26);
+  });
+
+  test.each(["rain", "snow", "fog", "thunder", "overcast", "partly"] as const)(
+    "the %s weather in the window keeps its colours",
+    (conditions) => {
+      const litRects = lit({ conditions });
+      const darkRects = dark({ conditions });
+      const inWindow = Array.from(litRects, (_, i) => i).filter((i) => inPane(litRects[i]) && litRects[i].fill !== FRAME);
+      expect(inWindow.length).toBeGreaterThan(26);
+      for (const i of inWindow) expect(darkRects[i]).toEqual(litRects[i]);
+    },
+  );
+
+  test("everything outside the window pane is darker", () => {
+    const litRects = lit({ conditions: "rain" });
+    const darkRects = dark({ conditions: "rain" });
+    litRects.forEach((r, i) => {
+      if (inPane(r) && r.fill !== FRAME) return;
+      expect(luminance(darkRects[i].fill), `rect ${i} (${r.fill})`).toBeLessThan(luminance(r.fill));
+    });
+  });
+
+  test("the window frame is dimmed with the wall, so the pane is the brightest thing", () => {
+    expect(lit().some((r) => r.fill === FRAME)).toBe(true);
+    expect(dark().some((r) => r.fill === FRAME)).toBe(false);
+  });
+
+  test.each(["day", "dusk"] as const)("the %s sky is brighter than the dark wall", (sky) => {
+    const wall = dark({ sky })[0].fill;
+    const topOfSky = skyRows(dark({ sky }))[0].fill;
+    expect(luminance(topOfSky)).toBeGreaterThan(luminance(wall));
+  });
+
+  test("the wall, floor and Biscuit lose most of their light and take a cool tint", () => {
+    const litRects = lit();
+    const darkRects = dark();
+    const wall = darkRects[0].fill;
+    expect(luminance(wall)).toBeLessThan(luminance(litRects[0].fill) / 3);
+    const [r, , b] = channels(wall);
+    expect(b).toBeGreaterThan(r);
+    const floor = darkRects.find((rect, i) => rect.y === 54 && litRects[i].fill === "#a8714a")!;
+    expect(luminance(floor.fill)).toBeLessThan(luminance("#a8714a") / 3);
+    expect(darkRects.some((rect) => rect.fill === "#e0a055")).toBe(false);
+  });
+
+  test("shapes stay readable: outlines against the wall and the floor against the wall", () => {
+    const darkRects = dark();
+    const litRects = lit();
+    const wall = darkRects[0].fill;
+    const ink = darkRects[litRects.findIndex((r) => r.fill === "#2b2233")].fill;
+    const floor = darkRects.find((_, i) => litRects[i].fill === "#a8714a")!.fill;
+    expect(contrast(wall, ink)).toBeGreaterThan(1.5);
+    expect(contrast(wall, floor)).toBeGreaterThan(1.1);
+  });
+
+  test("a lit room is drawn as before", () => {
+    expect(roomRects({ ...base, dark: false })).toEqual(lit());
+  });
+});

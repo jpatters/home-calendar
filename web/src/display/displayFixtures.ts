@@ -66,6 +66,7 @@ export function buildConfig(
       quietEnd: "07:00",
       voiceDelayMs: 0,
       reminderLists: [],
+      roomLights: [],
     },
     display: {
       defaultView: "week",
@@ -101,5 +102,6 @@ export function buildLive(config: Config): LiveData {
     agent: null,
     screen: null,
     hobbies: [],
+    room: { dark: false },
   };
 }

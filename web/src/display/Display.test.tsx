@@ -201,6 +201,18 @@ describe("Display assistant", () => {
     expect(screen.getByRole("img", { name: "Assistant is juggling three beanbags" })).toBeTruthy();
   });
 
+  describe("room lights", () => {
+    test("Ziggy's room is lit unless the server says it is dark", () => {
+      render(<Display live={buildLive(buildConfig({ agentEnabled: true }))} />);
+      expect(screen.getByRole("group", { name: "Room is lit" })).toBeTruthy();
+    });
+
+    test("Ziggy's room is dark when the kitchen lights are off", () => {
+      render(<Display live={{ ...buildLive(buildConfig({ agentEnabled: true })), room: { dark: true } }} />);
+      expect(screen.getByRole("group", { name: "Room is dark" })).toBeTruthy();
+    });
+  });
+
   describe("team jersey", () => {
     const leafsWonYesterday: HockeySnapshot = {
       updatedAt: "2026-07-15T12:00:00Z",

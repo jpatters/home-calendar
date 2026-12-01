@@ -683,3 +683,91 @@ describe("AgentPanel team jersey", () => {
     expect(fillsOf()).not.toContain(jerseyColours("hockey", "TOR").body);
   });
 });
+
+describe("AgentPanel with the kitchen lights off", () => {
+  const luminance = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const fills = (selector: string) =>
+    Array.from(screen.getByRole("region", { name: "Assistant" }).querySelectorAll(`${selector} rect`)).map(
+      (r) => r.getAttribute("fill")!,
+    );
+  const roomFills = () => fills(".agent-room-sprite");
+  const ziggyFills = () => fills(".agent-character");
+  const panel = (roomDark: boolean, over: Partial<Parameters<typeof AgentPanel>[0]> = {}) => (
+    <AgentPanel agent={null} weather={null} settings={settings()} roomDark={roomDark} {...over} />
+  );
+
+  test("the room says whether it is lit or dark", () => {
+    const { rerender } = render(panel(false));
+    expect(screen.getByRole("group", { name: "Room is lit" })).toBeTruthy();
+
+    rerender(panel(true));
+
+    expect(screen.getByRole("group", { name: "Room is dark" })).toBeTruthy();
+    expect(screen.queryByRole("group", { name: "Room is lit" })).toBeNull();
+  });
+
+  test("the room is lit when nothing says otherwise", () => {
+    render(<AgentPanel agent={null} weather={null} settings={settings()} />);
+    expect(screen.getByRole("group", { name: "Room is lit" })).toBeTruthy();
+  });
+
+  test("the walls and floor are darker but the window keeps its sky", () => {
+    const { rerender } = render(panel(false));
+    const litFills = roomFills();
+    rerender(panel(true));
+    const darkFills = roomFills();
+
+    expect(darkFills).toHaveLength(litFills.length);
+    expect(luminance(darkFills[0])).toBeLessThan(luminance(litFills[0]) / 3);
+    const day = "#7cc8f5";
+    expect(litFills).toContain(day);
+    expect(darkFills).toContain(day);
+  });
+
+  test("Ziggy is dimmed less than the room, so he stays easy to see", () => {
+    const { rerender } = render(panel(false));
+    const litZiggy = ziggyFills();
+    const litWall = roomFills()[0];
+    rerender(panel(true));
+    const darkZiggy = ziggyFills();
+    const darkWall = roomFills()[0];
+
+    expect(darkZiggy).toHaveLength(litZiggy.length);
+    const skin = litZiggy.indexOf("#f4c9a3");
+    expect(skin).toBeGreaterThanOrEqual(0);
+    const kept = luminance(darkZiggy[skin]) / luminance(litZiggy[skin]);
+    const wallKept = luminance(darkWall) / luminance(litWall);
+    expect(kept).toBeLessThan(1);
+    expect(kept).toBeGreaterThan(wallKept * 1.5);
+    expect(luminance(darkZiggy[skin])).toBeGreaterThan(luminance(darkWall) * 1.5);
+  });
+
+  test("Ziggy keeps doing what he was doing, and the speech bubble is as it was", () => {
+    const talking = snapshot({ state: "talking", reply: "It's dark in here." });
+    const { rerender } = render(panel(false, { agent: talking }));
+    rerender(panel(true, { agent: talking }));
+
+    expect(screen.getByRole("img", { name: "Assistant is talking" })).toBeTruthy();
+    const bubble = screen.getByText("It's dark in here.");
+    expect(bubble.getAttribute("style")).toBeNull();
+  });
+
+  test("quiet hours and the lights are independent: asleep in a lit room, awake in a dark one", () => {
+    vi.setSystemTime(new Date(2026, 6, 15, 23, 30));
+    const { rerender } = render(panel(false));
+    expect(screen.getByRole("img", { name: "Assistant is sleeping" })).toBeTruthy();
+    expect(screen.getByRole("group", { name: "Room is lit" })).toBeTruthy();
+
+    rerender(panel(true));
+    expect(screen.getByRole("img", { name: "Assistant is sleeping" })).toBeTruthy();
+    expect(screen.getByText("z z z").getAttribute("style")).toBeNull();
+
+    vi.setSystemTime(new Date(2026, 6, 15, 12, 6));
+    advance(60 * 1000);
+    expect(screen.queryByRole("img", { name: "Assistant is sleeping" })).toBeNull();
+    expect(screen.getByRole("group", { name: "Room is dark" })).toBeTruthy();
+  });
+});

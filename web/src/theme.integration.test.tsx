@@ -25,6 +25,7 @@ function buildLive(theme: Config["display"]["theme"], mode: Config["display"]["m
     agent: null,
     screen: null,
     hobbies: [],
+    room: { dark: false },
     weather,
     config: {
       calendars: [],
@@ -57,6 +58,7 @@ function buildLive(theme: Config["display"]["theme"], mode: Config["display"]["m
         quietEnd: "07:00",
         voiceDelayMs: 0,
         reminderLists: [],
+        roomLights: [],
       },
       display: {
         defaultView: "week",
@@ -148,6 +150,7 @@ describe("useTheme", () => {
       agent: null,
       screen: null,
       hobbies: [],
+      room: { dark: false },
     };
     render(<Harness live={live} />);
     expect(document.documentElement.dataset.palette).toBeUndefined();

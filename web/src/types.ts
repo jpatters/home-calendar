@@ -118,6 +118,20 @@ export interface Agent {
   voiceDelayMs: number;
   /** Ids of the Apple Reminders lists Ziggy may read and change. */
   reminderLists: string[];
+  /** Entity ids of the Home Assistant lights whose state lights Ziggy's room. */
+  roomLights: string[];
+}
+
+/** Ziggy's room as the display draws it: dark when the kitchen lights are off. */
+export interface Room {
+  dark: boolean;
+}
+
+/** A Home Assistant light or switch that can light Ziggy's room. */
+export interface RoomLight {
+  entityId: string;
+  name: string;
+  area: string;
 }
 
 export interface Config {
@@ -364,6 +378,7 @@ export type WSFrame =
       agent: AgentSnapshot | null;
       screen?: ScreenCard;
       hobbies?: InventedHobby[];
+      room?: Room;
     }
   | { type: "calendar"; events: CalendarEvent[] }
   | { type: "weather"; weather: WeatherSnapshot | null }
@@ -376,4 +391,5 @@ export type WSFrame =
   | { type: "agent"; agent: AgentSnapshot | null }
   | { type: "screen"; screen?: ScreenCard }
   | { type: "hobbies"; hobbies?: InventedHobby[] }
+  | { type: "room"; room?: Room }
   | { type: "config"; config: Config };
