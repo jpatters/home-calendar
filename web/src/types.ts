@@ -356,6 +356,16 @@ export interface InventedHobby {
   created: string;
 }
 
+/** One night's diary entry: what Ziggy wrote about a day, and the line that goes on with Biscuit's story. */
+export interface DiaryEntry {
+  /** The local date the entry is about, as YYYY-MM-DD. */
+  date: string;
+  text: string;
+  biscuit: string;
+  /** When it was written. */
+  written: string;
+}
+
 /** Something Ziggy has put up on the wall display to read. */
 export interface ScreenCard {
   title: string;

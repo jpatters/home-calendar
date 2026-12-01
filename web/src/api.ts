@@ -2,6 +2,7 @@ import type {
   AgentAuth,
   BaseballTeam,
   Config,
+  DiaryEntry,
   GeoResult,
   HockeyTeam,
   HotTubSnapshot,
@@ -137,6 +138,16 @@ async function hobbiesRequest<T>(method: string, path: string): Promise<T> {
   if (!res.ok) {
     const data = await res.json().catch(() => null);
     throw new Error(data?.error || `${method} /api/hobbies${path} ${res.status}`);
+  }
+  return res.status === 204 ? (undefined as T) : res.json();
+}
+
+// The diary endpoints answer errors the same way as the hobby ones.
+async function diaryRequest<T>(method: string, path: string): Promise<T> {
+  const res = await fetch(`/api/diary${path}`, { method });
+  if (!res.ok) {
+    const data = await res.json().catch(() => null);
+    throw new Error(data?.error || `${method} /api/diary${path} ${res.status}`);
   }
   return res.status === 204 ? (undefined as T) : res.json();
 }
@@ -283,4 +294,18 @@ export function deleteHobby(id: string): Promise<void> {
 /** Asks Ziggy to invent a hobby now; resolves once he has, which can take minutes. */
 export function inventHobby(): Promise<InventedHobby> {
   return hobbiesRequest("POST", "/invent");
+}
+
+/** Ziggy's diary entries, newest first. */
+export async function listDiary(): Promise<DiaryEntry[]> {
+  return (await diaryRequest<{ entries: DiaryEntry[] }>("GET", "")).entries;
+}
+
+export function deleteDiaryEntry(date: string): Promise<void> {
+  return diaryRequest("DELETE", `/${encodeURIComponent(date)}`);
+}
+
+/** Asks Ziggy to write the entry for the current diary date now; resolves once he has, which can take minutes. */
+export function writeDiaryEntry(): Promise<DiaryEntry> {
+  return diaryRequest("POST", "/write");
 }
