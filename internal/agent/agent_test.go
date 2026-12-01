@@ -333,7 +333,7 @@ func newAgent(t *testing.T, fake *fakeOpenAI, edit func(*agent.Options), tools .
 
 func converse(t *testing.T, a *agent.Agent, conv, text string) string {
 	t.Helper()
-	reply, err := a.Converse(context.Background(), conv, text, nil)
+	reply, err := a.Converse(context.Background(), conv, text, nil, nil)
 	if err != nil {
 		t.Fatalf("Converse: %v", err)
 	}
@@ -653,7 +653,7 @@ func TestConverseGivesUpAfterSixRounds(t *testing.T) {
 	fake := newFakeOpenAI(t, calls("resp_n", fnCall{"call_1", "loop", `{"x":1}`}))
 	a, _ := newAgent(t, fake, nil, tool)
 
-	reply, err := a.Converse(context.Background(), "conv-1", "spin", nil)
+	reply, err := a.Converse(context.Background(), "conv-1", "spin", nil, nil)
 
 	if n := len(fake.requests()); n != 6 {
 		t.Errorf("model requests = %d, want 6", n)
@@ -692,7 +692,7 @@ func TestConverseStartsFreshAfterAFailedTurn(t *testing.T) {
 			}, &recordingTool{name: "loop", result: "again"})
 
 			converse(t, a, "conv-1", "hello")
-			if _, err := a.Converse(context.Background(), "conv-1", "spin", nil); err == nil {
+			if _, err := a.Converse(context.Background(), "conv-1", "spin", nil, nil); err == nil {
 				t.Errorf("failed turn err = nil, want the failure reported")
 			}
 			converse(t, a, "conv-1", "hello again")
@@ -877,7 +877,7 @@ func TestConverseAsksToSignInAgainWhenChatGPTSignInIsLost(t *testing.T) {
 		}
 	})
 
-	reply, err := a.Converse(context.Background(), "conv-1", "hi", nil)
+	reply, err := a.Converse(context.Background(), "conv-1", "hi", nil, nil)
 
 	if err == nil {
 		t.Errorf("err = nil, want the lost sign-in reported")
@@ -902,7 +902,7 @@ func TestConverseApologisesWhenCredentialLookupFails(t *testing.T) {
 		o.Token = func(context.Context) (string, error) { return "", errors.New("auth server unreachable") }
 	})
 
-	reply, err := a.Converse(context.Background(), "conv-1", "hi", nil)
+	reply, err := a.Converse(context.Background(), "conv-1", "hi", nil, nil)
 
 	if err == nil || strings.TrimSpace(reply) == "" {
 		t.Errorf("reply %q err %v, want a spoken apology and the error", reply, err)
@@ -919,7 +919,7 @@ func TestConverseSpeaksUsageLimitWhenStreamFailsPartway(t *testing.T) {
 	fake := newFakeOpenAI(t, failed("resp_1", "subscription_sharing_usage_limit_exceeded"), text("resp_2", "Hi."))
 	a, _ := newAgent(t, fake, nil)
 
-	reply, err := a.Converse(context.Background(), "conv-1", "hi", nil)
+	reply, err := a.Converse(context.Background(), "conv-1", "hi", nil, nil)
 
 	if reply != usageLimitReply {
 		t.Errorf("reply = %q, want %q", reply, usageLimitReply)
@@ -938,7 +938,7 @@ func TestConverseSpeaksUsageLimitWhenRejectedBeforeStreaming(t *testing.T) {
 	fake := newFakeOpenAI(t, scripted{status: http.StatusTooManyRequests, body: `{"error":{"code":"subscription_sharing_usage_limit_exceeded","message":"usage limit reached","type":"rate_limit_error","param":null}}`})
 	a, _ := newAgent(t, fake, nil)
 
-	reply, err := a.Converse(context.Background(), "conv-1", "hi", nil)
+	reply, err := a.Converse(context.Background(), "conv-1", "hi", nil, nil)
 
 	if reply != usageLimitReply {
 		t.Errorf("reply = %q, want %q", reply, usageLimitReply)
@@ -952,7 +952,7 @@ func TestConverseTreatsOtherStreamFailuresAsErrors(t *testing.T) {
 	fake := newFakeOpenAI(t, failed("resp_1", "server_error"))
 	a, _ := newAgent(t, fake, nil)
 
-	reply, err := a.Converse(context.Background(), "conv-1", "hi", nil)
+	reply, err := a.Converse(context.Background(), "conv-1", "hi", nil, nil)
 
 	if err == nil || strings.TrimSpace(reply) == "" || reply == usageLimitReply {
 		t.Errorf("reply %q err %v, want a generic spoken apology and the error", reply, err)
@@ -969,7 +969,7 @@ func TestConverseTreatsStreamEndingWithoutCompletionAsFailure(t *testing.T) {
 	}})
 	a, _ := newAgent(t, fake, nil)
 
-	reply, err := a.Converse(context.Background(), "conv-1", "hi", nil)
+	reply, err := a.Converse(context.Background(), "conv-1", "hi", nil, nil)
 
 	if err == nil {
 		t.Errorf("err = nil, want a stream without response.completed treated as a failure")
@@ -1303,7 +1303,7 @@ func TestConverseSpokenMarksEveryStateOfItsTurn(t *testing.T) {
 		}
 	}, weather)
 
-	if _, err := a.ConverseSpoken(context.Background(), "conv-1", "Weather?", agent.Speaker{}, nil); err != nil {
+	if _, err := a.ConverseSpoken(context.Background(), "conv-1", "Weather?", agent.Speaker{}, nil, nil); err != nil {
 		t.Fatalf("ConverseSpoken: %v", err)
 	}
 	mu.Lock()
@@ -1398,7 +1398,7 @@ func TestConcurrentTurnsOnOneConversationEachGetAReplyAndPublishInOrder(t *testi
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			replies[i], _ = a.Converse(context.Background(), "conv-1", fmt.Sprintf("question %d", i), nil)
+			replies[i], _ = a.Converse(context.Background(), "conv-1", fmt.Sprintf("question %d", i), nil, nil)
 		}()
 	}
 	wg.Wait()
@@ -1429,7 +1429,7 @@ func TestConverseTimesOutWithSpokenError(t *testing.T) {
 	})
 
 	start := time.Now()
-	reply, err := a.Converse(context.Background(), "conv-1", "slow question", nil)
+	reply, err := a.Converse(context.Background(), "conv-1", "slow question", nil, nil)
 	elapsed := time.Since(start)
 
 	if err == nil {
@@ -1460,7 +1460,7 @@ func TestConverseReportsModelFailureAsErrorState(t *testing.T) {
 		}
 	})
 
-	reply, err := a.Converse(context.Background(), "conv-1", "hi", nil)
+	reply, err := a.Converse(context.Background(), "conv-1", "hi", nil, nil)
 
 	if err == nil || !strings.Contains(err.Error(), "bad model") {
 		t.Errorf("err = %v, want the API failure with OpenAI's explanation", err)
@@ -1488,7 +1488,7 @@ func TestConverseWithoutCredentialsExplainsWithoutCallingModel(t *testing.T) {
 			fake := newFakeOpenAI(t, text("resp_1", "should not be used"))
 			a, _ := newAgent(t, fake, edit)
 
-			reply, err := a.Converse(context.Background(), "conv-1", "hi", nil)
+			reply, err := a.Converse(context.Background(), "conv-1", "hi", nil, nil)
 
 			if strings.TrimSpace(reply) == "" || err == nil {
 				t.Errorf("reply %q err %v, want a spoken explanation and an error", reply, err)
@@ -1554,7 +1554,7 @@ func TestSetCapabilitiesTakesEffectOnTheNextTurnAndIsPublished(t *testing.T) {
 	}
 
 	a.SetCapabilities(agent.Capabilities{Ready: false, Tools: agent.NewRegistry()})
-	if _, err := a.Converse(context.Background(), "conv-1", "again", nil); err == nil {
+	if _, err := a.Converse(context.Background(), "conv-1", "again", nil, nil); err == nil {
 		t.Errorf("Converse after losing credentials err = nil, want not ready")
 	}
 	if n := len(fake.requests()); n != 1 {
@@ -1576,7 +1576,7 @@ func TestSetCapabilitiesIsSafeDuringTurns(t *testing.T) {
 		wg.Add(2)
 		go func() {
 			defer wg.Done()
-			replies[i], errs[i] = a.Converse(context.Background(), fmt.Sprintf("conv-%d", i), "hi", nil)
+			replies[i], errs[i] = a.Converse(context.Background(), fmt.Sprintf("conv-%d", i), "hi", nil, nil)
 		}()
 		go func() {
 			defer wg.Done()
@@ -1663,7 +1663,7 @@ func TestConversePassesTextOnWhileTheModelIsStillWriting(t *testing.T) {
 			close(release)
 		}
 		pieces = append(pieces, s)
-	})
+	}, nil)
 
 	if err != nil {
 		t.Fatalf("Converse: %v", err)
@@ -1686,7 +1686,7 @@ func TestConverseSpeaksWhatTheModelSaysBeforeCallingATool(t *testing.T) {
 	)
 	a, _ := newAgent(t, fake, nil, whileCalled{weather, func() { saidByThen = said.String() }})
 
-	reply, err := a.ConverseSpoken(context.Background(), "conv-1", "Weather?", agent.Speaker{}, func(s string) { said.WriteString(s) })
+	reply, err := a.ConverseSpoken(context.Background(), "conv-1", "Weather?", agent.Speaker{}, func(s string) { said.WriteString(s) }, nil)
 
 	if err != nil {
 		t.Fatalf("ConverseSpoken: %v", err)

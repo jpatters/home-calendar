@@ -213,7 +213,7 @@ func TestASearchStartedWithoutAWordIsAcknowledgedAtOnce(t *testing.T) {
 		mu.Lock()
 		pieces = append(pieces, s)
 		mu.Unlock()
-	})
+	}, nil)
 
 	if err != nil {
 		t.Fatalf("ConverseSpoken: %v", err)
@@ -247,7 +247,7 @@ func TestASearchAfterZiggyHasSpokenAddsNoAcknowledgement(t *testing.T) {
 	)
 	a, _ := newAgent(t, fake, nil, &recordingTool{name: "show_on_screen", result: "ok"})
 
-	reply, err := a.ConverseSpoken(context.Background(), "conv-1", "Find me a white cake recipe", agent.Speaker{}, func(s string) { said.WriteString(s) })
+	reply, err := a.ConverseSpoken(context.Background(), "conv-1", "Find me a white cake recipe", agent.Speaker{}, func(s string) { said.WriteString(s) }, nil)
 
 	if err != nil {
 		t.Fatalf("ConverseSpoken: %v", err)
@@ -301,7 +301,7 @@ func TestASearchAfterASilentToolCallIsAcknowledgedFirst(t *testing.T) {
 	)
 	a, _ := newAgent(t, fake, nil, &recordingTool{name: "lookup", result: "x"}, &recordingTool{name: "show_on_screen", result: map[string]bool{"shown": true}})
 
-	reply, err := a.ConverseSpoken(context.Background(), "conv-1", "Find me a white cake recipe", agent.Speaker{}, func(s string) { said = append(said, s) })
+	reply, err := a.ConverseSpoken(context.Background(), "conv-1", "Find me a white cake recipe", agent.Speaker{}, func(s string) { said = append(said, s) }, nil)
 
 	if err != nil {
 		t.Fatalf("ConverseSpoken: %v", err)
@@ -335,7 +335,7 @@ func TestASearchAfterZiggySpokeInAnEarlierRoundAddsNoAcknowledgement(t *testing.
 	)
 	a, _ := newAgent(t, fake, nil, &recordingTool{name: "lookup", result: "x"}, &recordingTool{name: "show_on_screen", result: map[string]bool{"shown": true}})
 
-	reply, err := a.ConverseSpoken(context.Background(), "conv-1", "Find me a white cake recipe", agent.Speaker{}, func(s string) { said.WriteString(s) })
+	reply, err := a.ConverseSpoken(context.Background(), "conv-1", "Find me a white cake recipe", agent.Speaker{}, func(s string) { said.WriteString(s) }, nil)
 
 	if err != nil {
 		t.Fatalf("ConverseSpoken: %v", err)

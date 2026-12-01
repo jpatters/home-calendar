@@ -11,7 +11,7 @@ import (
 
 func converseSpoken(t *testing.T, a *agent.Agent, conv, text string, sp agent.Speaker) {
 	t.Helper()
-	if _, err := a.ConverseSpoken(context.Background(), conv, text, sp, nil); err != nil {
+	if _, err := a.ConverseSpoken(context.Background(), conv, text, sp, nil, nil); err != nil {
 		t.Fatalf("ConverseSpoken: %v", err)
 	}
 }
