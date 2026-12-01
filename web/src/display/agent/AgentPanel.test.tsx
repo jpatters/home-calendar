@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import AgentPanel from "./AgentPanel";
 import { BEDSIDE_X, INVENTED_X, LOOKOUT_X, ROOM_W } from "./sprites/room";
-import { sceneFor } from "./scene";
+import { sceneFor, type TeamGame } from "./scene";
+import { jerseyColours } from "./sprites/jerseys";
 import type { AgentSnapshot, InventedHobby } from "../../types";
 
 type Settings = { textInputEnabled: boolean; quietStart: string; quietEnd: string; voiceDelayMs: number };
@@ -651,5 +652,34 @@ describe("AgentPanel invented hobbies", () => {
     advance(3100);
 
     expect(screen.getByRole("img", { name: "Assistant is juggling three beanbags" })).toBeTruthy();
+  });
+});
+
+describe("AgentPanel team jersey", () => {
+  const leafsWin = (start: Date): TeamGame => ({
+    sport: "hockey",
+    abbr: "TOR",
+    name: "Toronto Maple Leafs",
+    start: start.toISOString(),
+    final: true,
+    teamScore: 4,
+    opponentScore: 2,
+  });
+  const fillsOf = () => Array.from(screen.getByRole("img").querySelectorAll("rect")).map((r) => r.getAttribute("fill"));
+
+  test("Ziggy wears the jersey in the team's colours the day after it won", () => {
+    render(
+      <AgentPanel agent={null} weather={null} settings={settings()} teamGames={[leafsWin(new Date(2026, 6, 14, 19, 0))]} />,
+    );
+    const colours = jerseyColours("hockey", "TOR");
+    expect(fillsOf()).toContain(colours.body);
+    expect(fillsOf()).toContain(colours.trim);
+  });
+
+  test("Ziggy is back in his season outfit once the win is two days old", () => {
+    render(
+      <AgentPanel agent={null} weather={null} settings={settings()} teamGames={[leafsWin(new Date(2026, 6, 13, 19, 0))]} />,
+    );
+    expect(fillsOf()).not.toContain(jerseyColours("hockey", "TOR").body);
   });
 });

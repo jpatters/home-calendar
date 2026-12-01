@@ -1,8 +1,12 @@
 import { describe, expect, test } from "vitest";
-import { sceneFor, type SceneInput } from "./scene";
-import type { WeatherSnapshot } from "../../types";
+import { followedGames, sceneFor, type SceneInput } from "./scene";
+import type { BaseballSnapshot, HockeySnapshot, WeatherSnapshot } from "../../types";
 import outfitFixture from "./outfits.fixture.json";
 import hobbyFixture from "./hobbies.fixture.json";
+
+// The outfit fixture's times are in this zone, so a game's UTC date can differ
+// from its local one.
+(globalThis as unknown as { process: { env: Record<string, string> } }).process.env.TZ = "America/Halifax";
 
 function at(y: number, mo: number, d: number, h = 12, mi = 0): Date {
   return new Date(y, mo - 1, d, h, mi);
@@ -61,8 +65,71 @@ function input(overrides: Partial<SceneInput> = {}): SceneInput {
 
 // Shared with the server (internal/agent/outfit_test.go) so the outfit Ziggy
 // describes always matches the one drawn here.
-const outfitCases: { name: string; at: string; quietStart?: string; quietEnd?: string; outfit: string }[] =
-  outfitFixture;
+interface FixtureGame {
+  sport: "hockey" | "baseball";
+  abbr: string;
+  name: string;
+  start: string;
+  final: boolean;
+  teamScore: number;
+  opponentScore: number;
+  enabled?: boolean;
+}
+const outfitCases: {
+  name: string;
+  at: string;
+  quietStart?: string;
+  quietEnd?: string;
+  games?: FixtureGame[];
+  outfit: string;
+  team?: string;
+}[] = outfitFixture as never;
+
+// The followed teams as the display has them: the widgets' config and snapshots.
+function followedBy(games: FixtureGame[] = []) {
+  const config = {
+    hockey: { enabled: false, teamAbbr: "", teamName: "" },
+    baseball: { enabled: false, teamId: 0, teamName: "", teamAbbr: "" },
+  };
+  let hockey: HockeySnapshot | null = null;
+  let baseball: BaseballSnapshot | null = null;
+  for (const g of games) {
+    const enabled = g.enabled ?? true;
+    const latest = {
+      gameTime: g.start,
+      opponent: "Opponents",
+      opponentAbbr: "OPP",
+      homeAway: "home" as const,
+      status: "FINAL",
+      isFinal: g.final,
+      teamScore: g.teamScore,
+      opponentScore: g.opponentScore,
+    };
+    if (g.sport === "hockey") {
+      config.hockey = { enabled, teamAbbr: g.abbr, teamName: g.name };
+      hockey = {
+        updatedAt: g.start,
+        teamAbbr: g.abbr,
+        teamName: g.name,
+        liveGame: null,
+        nextGame: null,
+        latestGame: { ...latest, gameType: 2 },
+      };
+    } else {
+      config.baseball = { enabled, teamId: 141, teamName: g.name, teamAbbr: g.abbr };
+      baseball = {
+        updatedAt: g.start,
+        teamId: 141,
+        teamAbbr: g.abbr,
+        teamName: g.name,
+        liveGame: null,
+        nextGame: null,
+        latestGame: { ...latest, gameType: "R" },
+      };
+    }
+  }
+  return followedGames(hockey, baseball, config);
+}
 
 describe("sceneFor outfit", () => {
   test.each(outfitCases.map((c) => [c.name, c] as const))("%s", (_name, c) => {
@@ -70,7 +137,74 @@ describe("sceneFor outfit", () => {
     const [y, mo, d] = date.split("-").map(Number);
     const [h, mi] = time.split(":").map(Number);
     const quiet = c.quietStart ? { quietStart: c.quietStart, quietEnd: c.quietEnd } : {};
-    expect(sceneFor(input({ now: at(y, mo, d, h, mi), ...quiet })).outfit).toBe(c.outfit);
+    const scene = sceneFor(input({ now: at(y, mo, d, h, mi), teamGames: followedBy(c.games), ...quiet }));
+    expect(scene.outfit).toBe(c.outfit);
+    if (c.outfit === "jersey") expect(`${scene.jersey?.sport}/${scene.jersey?.abbr}`).toBe(c.team);
+    else expect(scene.jersey).toBeUndefined();
+  });
+});
+
+describe("no jersey without a usable followed team game", () => {
+  const now = at(2026, 3, 20);
+  const yesterday = at(2026, 3, 19).toISOString();
+  const game = {
+    gameTime: yesterday,
+    opponent: "Opponents",
+    opponentAbbr: "OPP",
+    homeAway: "home" as const,
+    status: "FINAL",
+    isFinal: true,
+    teamScore: 4,
+    opponentScore: 2,
+  };
+  const config = {
+    hockey: { enabled: true, teamAbbr: "TOR", teamName: "Toronto Maple Leafs" },
+    baseball: { enabled: true, teamId: 141, teamName: "Toronto Blue Jays", teamAbbr: "TOR" },
+  };
+  const hockey = (over: Partial<HockeySnapshot> = {}): HockeySnapshot => ({
+    updatedAt: yesterday,
+    teamAbbr: "TOR",
+    teamName: "Toronto Maple Leafs",
+    liveGame: null,
+    nextGame: null,
+    latestGame: { ...game, gameType: 2 },
+    ...over,
+  });
+  const baseball = (over: Partial<BaseballSnapshot> = {}): BaseballSnapshot => ({
+    updatedAt: yesterday,
+    teamId: 141,
+    teamAbbr: "TOR",
+    teamName: "Toronto Blue Jays",
+    liveGame: null,
+    nextGame: null,
+    latestGame: { ...game, gameType: "R" },
+    ...over,
+  });
+
+  test("control: yesterday's wins give a jersey", () => {
+    const scene = sceneFor(input({ now, teamGames: followedGames(hockey(), baseball(), config) }));
+    expect(scene.outfit).toBe("jersey");
+  });
+
+  test.each([
+    ["a snapshot with no latest game", config, hockey({ latestGame: null }), baseball({ latestGame: null })],
+    ["a snapshot of another team", config, hockey({ teamAbbr: "MTL" }), baseball({ teamId: 110 })],
+    [
+      "an enabled widget with no team",
+      {
+        hockey: { ...config.hockey, teamAbbr: "" },
+        baseball: { ...config.baseball, teamId: 0 },
+      },
+      hockey({ teamAbbr: "" }),
+      baseball({ teamId: 0 }),
+    ],
+    ["no snapshot", config, null, null],
+  ])("%s", (_name, cfg, h, b) => {
+    const games = followedGames(h, b, cfg);
+    expect(games).toEqual([]);
+    const scene = sceneFor(input({ now, teamGames: games }));
+    expect(scene.outfit).toBe("spring");
+    expect(scene.jersey).toBeUndefined();
   });
 });
 

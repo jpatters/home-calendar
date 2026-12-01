@@ -1,7 +1,8 @@
 import { useEffect, useState, type KeyboardEvent } from "react";
 import type { Agent, AgentSnapshot, AgentState, InventedHobby, WeatherSnapshot } from "../../types";
 import PixelSprite from "./PixelSprite";
-import { sceneFor, type Activity, type Pose } from "./scene";
+import { sceneFor, type Activity, type Pose, type TeamGame } from "./scene";
+import { jerseyColours } from "./sprites/jerseys";
 import { CHAR_H, CHAR_W, SLEEP_VISIBLE_ROWS, composeCharacter, type Face, type Hold } from "./sprites/character";
 import {
   ROOM_H,
@@ -23,6 +24,8 @@ interface Props {
   weather: WeatherSnapshot | null;
   /** The hobbies Ziggy invented, oldest first; they join his schedule. */
   invented?: InventedHobby[];
+  /** The latest games of the followed teams; a win yesterday puts Ziggy in that team's jersey. */
+  teamGames?: TeamGame[];
   settings: Pick<Agent, "textInputEnabled" | "quietStart" | "quietEnd" | "voiceDelayMs">;
   onSend?: (text: string) => Promise<void>;
 }
@@ -120,7 +123,7 @@ function pct(n: number, of: number): string {
 
 const NONE_INVENTED: InventedHobby[] = [];
 
-export default function AgentPanel({ agent, weather, invented = NONE_INVENTED, settings, onSend }: Props) {
+export default function AgentPanel({ agent, weather, invented = NONE_INVENTED, teamGames, settings, onSend }: Props) {
   const [, setTick] = useState(0);
   const [frame, setFrame] = useState(0);
   const [wander, setWander] = useState(0.5);
@@ -156,6 +159,7 @@ export default function AgentPanel({ agent, weather, invented = NONE_INVENTED, s
     quietStart: settings.quietStart,
     quietEnd: settings.quietEnd,
     invented: invented.map((h) => h.id),
+    teamGames,
   });
   const hobby = invented.find((h) => h.id === scene.activity);
 
@@ -242,7 +246,13 @@ export default function AgentPanel({ agent, weather, invented = NONE_INVENTED, s
 
   const goingToBed = scene.pose === "sleep" && bed !== "inBed";
   const sleeping = scene.pose === "sleep" && !goingToBed;
-  const sprite = composeCharacter(scene.outfit, faceFor(goingToBed ? "idle" : pose, frame), hold, frame);
+  const sprite = composeCharacter(
+    scene.outfit,
+    faceFor(goingToBed ? "idle" : pose, frame),
+    hold,
+    frame,
+    scene.jersey && jerseyColours(scene.jersey.sport, scene.jersey.abbr),
+  );
   const grid = sleeping ? sprite.grid.slice(0, SLEEP_VISIBLE_ROWS) : sprite.grid;
   const charX = sleeping ? SLEEP_X : awakeX;
   const charH = sleeping ? SLEEP_VISIBLE_ROWS : grid.length;

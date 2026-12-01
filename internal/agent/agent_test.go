@@ -2063,3 +2063,45 @@ func TestAFollowUpCarriesOnlyItsOwnLookups(t *testing.T) {
 		t.Errorf("follow-up transcript = %q, want the conversation so far", got)
 	}
 }
+
+// jerseyAgent asks one question at noon on 2026-03-20 in Halifax while the
+// Maple Leafs' latest game, which they won 4-2, started at start.
+func jerseyAgent(t *testing.T, start time.Time) (opening, turn string) {
+	t.Helper()
+	fake := newFakeOpenAI(t, text("resp_1", "ok"))
+	a, clk := newAgent(t, fake, func(o *agent.Options) {
+		c := testConfig()
+		c.Hockey = types.Hockey{Enabled: true, TeamAbbr: "TOR", TeamName: "Toronto Maple Leafs"}
+		o.Config = func() types.Config { return c }
+		o.Hockey = func() *types.HockeySnapshot {
+			return &types.HockeySnapshot{TeamAbbr: "TOR", TeamName: "Toronto Maple Leafs", LatestGame: &types.HockeyGame{
+				GameTime: start, IsFinal: true, TeamScore: 4, OpponentScore: 2}}
+		}
+	})
+	clk.mu.Lock()
+	clk.now = time.Date(2026, 3, 20, 12, 0, 0, 0, halifax(t))
+	clk.mu.Unlock()
+	converse(t, a, "conv-1", "hi")
+	items := inputItems(request(t, fake, 0))
+	return contentText(items[0]["content"]), told(request(t, fake, 0))
+}
+
+func TestZiggyKnowsHeWearsATeamsJerseyBecauseTheyWonYesterday(t *testing.T) {
+	opening, turn := jerseyAgent(t, time.Date(2026, 3, 19, 23, 0, 0, 0, time.UTC))
+
+	want := "your Toronto Maple Leafs jersey, because they won yesterday"
+	if !strings.Contains(turn, want) {
+		t.Errorf("the turn doesn't say %q:\n%s", want, turn)
+	}
+	if strings.Contains(opening, "won yesterday") || strings.Contains(opening, "your Toronto Maple Leafs jersey") {
+		t.Errorf("the opening instructions say which jersey he wears today, which changes from day to day:\n%s", opening)
+	}
+}
+
+func TestZiggyDoesNotWearAJerseyAfterAnOlderWin(t *testing.T) {
+	_, turn := jerseyAgent(t, time.Date(2026, 3, 18, 23, 0, 0, 0, time.UTC))
+
+	if strings.Contains(turn, "jersey, because") {
+		t.Errorf("the turn puts Ziggy in a jersey two days after the win:\n%s", turn)
+	}
+}

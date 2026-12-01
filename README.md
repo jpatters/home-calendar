@@ -85,7 +85,9 @@ private network.
   [Assistant setup](#assistant-setup-ziggy)). On the display Ziggy is an 8-bit
   character living in a pixel-art room panel: it thinks, talks (with a speech
   bubble), sleeps during quiet hours, dresses for the season and for Canadian
-  holidays (from two days before each holiday), and its window shows the time
+  holidays (from two days before each holiday), wears the jersey of your
+  hockey or baseball team the day after it wins (and tells you when you ask
+  what he is wearing), and its window shows the time
   of day and the current weather. Now and then (about one turn in ten, never
   in quiet hours) Ziggy ends an answer with a dad joke from
   [icanhazdadjoke.com](https://icanhazdadjoke.com). Optionally, people can tap Ziggy to type a
