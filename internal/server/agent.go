@@ -50,6 +50,7 @@ func (s *Server) newAgent(issuer, jokesURL string, timeout time.Duration) {
 		Hobbies:  s.hobbies.List,
 		Hockey:   s.hockey.Snapshot,
 		Baseball: s.baseball.Snapshot,
+		RoomDark: s.room.Dark,
 		OnState: func(snap *types.AgentSnapshot) {
 			s.hub.Broadcast(Frame{Type: "agent", Agent: snap})
 		},
@@ -61,7 +62,8 @@ func (s *Server) newAgent(issuer, jokesURL string, timeout time.Duration) {
 
 // refreshAgent rebuilds the agent's capabilities from the current
 // credentials: whether it has one, the Google Calendar client and the tools
-// that depend on it. It publishes an agent frame.
+// that depend on it. It publishes an agent frame, and moves the lights watcher
+// to the current Home Assistant.
 func (s *Server) refreshAgent() {
 	s.credMu.Lock()
 	defer s.credMu.Unlock()
@@ -92,6 +94,7 @@ func (s *Server) refreshAgent() {
 		CalendarWritable: deps.Calendar != nil,
 		Tools:            agent.NewRegistry(tools.All(deps)...),
 	})
+	s.applyRoomLights()
 }
 
 // agentToken is the bearer credential for a model request: the ChatGPT

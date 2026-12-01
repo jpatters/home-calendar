@@ -20,6 +20,7 @@ type Frame struct {
 	HotTub   *types.HotTubSnapshot   `json:"hottub,omitempty"`
 	Agent    *types.AgentSnapshot    `json:"agent,omitempty"`
 	Screen   *types.ScreenCard       `json:"screen,omitempty"`
+	Room     *types.Room             `json:"room,omitempty"`
 	// Hobbies is a pointer so an empty list is sent as [] and an unset one
 	// not at all.
 	Hobbies *[]types.InventedHobby `json:"hobbies,omitempty"`

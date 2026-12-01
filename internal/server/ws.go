@@ -38,6 +38,7 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 		HotTub:   s.hottub.Snapshot(),
 		Agent:    s.agent.Snapshot(),
 		Screen:   s.screen.Current(),
+		Room:     s.room.Current(),
 		Hobbies:  &hobbies,
 	}
 	if data, err := json.Marshal(snap); err == nil {

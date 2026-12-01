@@ -16,6 +16,7 @@ import (
 	"github.com/jpatters/home-calendar/internal/config"
 	"github.com/jpatters/home-calendar/internal/hobbies"
 	"github.com/jpatters/home-calendar/internal/hockey"
+	"github.com/jpatters/home-calendar/internal/homeassistant"
 	"github.com/jpatters/home-calendar/internal/hottub"
 	"github.com/jpatters/home-calendar/internal/ical"
 	"github.com/jpatters/home-calendar/internal/memories"
@@ -43,20 +44,26 @@ type Server struct {
 	heard   *hearing
 	chatgpt *chatgpt.Client
 	// credMu serializes rebuilding the agent's capabilities.
-	credMu      sync.Mutex
-	ical        *ical.Fetcher
-	weather     *weather.Fetcher
-	snowday     *snowday.Fetcher
-	tide        *tide.Fetcher
-	baseball    *baseball.Fetcher
-	hockey      *hockey.Fetcher
-	pool        *pool.Fetcher
-	hottub      *hottub.Fetcher
-	agent       *agent.Agent
-	screen      *screen
-	imageClient *http.Client
-	hub         *Hub
-	rootCtx     context.Context
+	credMu   sync.Mutex
+	ical     *ical.Fetcher
+	weather  *weather.Fetcher
+	snowday  *snowday.Fetcher
+	tide     *tide.Fetcher
+	baseball *baseball.Fetcher
+	hockey   *hockey.Fetcher
+	pool     *pool.Fetcher
+	hottub   *hottub.Fetcher
+	agent    *agent.Agent
+	screen   *screen
+	room     *room
+	// lightsMu serializes pointing watcher at the chosen lights; lightsWatching
+	// is what it is pointed at ("" for nothing).
+	lightsMu       sync.Mutex
+	lightsWatching string
+	watcher        *homeassistant.Watcher
+	imageClient    *http.Client
+	hub            *Hub
+	rootCtx        context.Context
 	// stopHobbies ends the hobby schedule; hobbiesStopped closes once it has.
 	stopHobbies      context.CancelFunc
 	hobbiesStopped   chan struct{}
@@ -89,6 +96,9 @@ type Options struct {
 	// hobbyEvery, when set, replaces how often the schedule checks whether
 	// a hobby is due.
 	hobbyEvery time.Duration
+	// lightsRetry, when set, replaces how long the lights watcher waits
+	// before trying Home Assistant again.
+	lightsRetry time.Duration
 }
 
 func New(ctx context.Context, o Options) (*Server, http.Handler, error) {
@@ -119,7 +129,13 @@ func New(ctx context.Context, o Options) (*Server, http.Handler, error) {
 		hub:      hub,
 		rootCtx:  ctx,
 		screen:   &screen{hub: hub, now: o.Now},
+		room:     &room{hub: hub},
 	}
+	s.watcher = homeassistant.NewWatcher(homeassistant.WatcherOptions{
+		OnChange: s.room.Update,
+		RetryMin: o.lightsRetry,
+		RetryMax: o.lightsRetry,
+	})
 	guard := o.imageGuard
 	if guard == nil {
 		guard = defaultImageGuard
@@ -214,6 +230,7 @@ func New(ctx context.Context, o Options) (*Server, http.Handler, error) {
 	mux.HandleFunc("PUT /api/agent/auth/reminders", s.handlePutReminders)
 	mux.HandleFunc("DELETE /api/agent/auth/reminders", s.handleDeleteReminders)
 	mux.HandleFunc("GET /api/agent/reminders/lists", s.handleGetReminderLists)
+	mux.HandleFunc("GET /api/agent/home-assistant/lights", s.handleGetRoomLights)
 	mux.HandleFunc("GET /api/agent/memories", s.handleListMemories)
 	mux.HandleFunc("POST /api/agent/memories", s.handleAddMemory)
 	mux.HandleFunc("PUT /api/agent/memories/{id}", s.handleUpdateMemory)
@@ -244,6 +261,7 @@ func New(ctx context.Context, o Options) (*Server, http.Handler, error) {
 func (s *Server) Shutdown() {
 	s.stopHobbies()
 	<-s.hobbiesStopped
+	s.watcher.Stop()
 	s.ical.Stop()
 	s.weather.Stop()
 	s.snowday.Stop()

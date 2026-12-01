@@ -2105,3 +2105,60 @@ func TestZiggyDoesNotWearAJerseyAfterAnOlderWin(t *testing.T) {
 		t.Errorf("the turn puts Ziggy in a jersey two days after the win:\n%s", turn)
 	}
 }
+
+const darkRoomSentence = "The kitchen lights are off, so your room is dark."
+
+// roomTurn asks one question while the room is dark or not, as dark reports,
+// and returns the instructions that open the request and the turn's message.
+func roomTurn(t *testing.T, dark func() bool) (opening, turn string) {
+	t.Helper()
+	fake := newFakeOpenAI(t, text("resp_1", "ok"))
+	a, _ := newAgent(t, fake, func(o *agent.Options) { o.RoomDark = dark })
+	converse(t, a, "conv-1", "hi")
+	items := inputItems(request(t, fake, 0))
+	return contentText(items[0]["content"]), contentText(items[1]["content"])
+}
+
+func TestZiggyIsToldWhenHisRoomIsDark(t *testing.T) {
+	opening, turn := roomTurn(t, func() bool { return true })
+
+	if !strings.Contains(turn, darkRoomSentence) {
+		t.Errorf("the turn doesn't say %q:\n%s", darkRoomSentence, turn)
+	}
+	if strings.Contains(opening, darkRoomSentence) {
+		t.Errorf("the opening instructions say the room is dark right now, which changes from turn to turn:\n%s", opening)
+	}
+}
+
+func TestZiggyIsToldNothingAboutLightsWhileHisRoomIsLitOrItIsNotKnown(t *testing.T) {
+	for name, dark := range map[string]func() bool{
+		"lit":            func() bool { return false },
+		"no light state": nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, turn := roomTurn(t, dark)
+
+			if strings.Contains(turn, "kitchen lights") || strings.Contains(turn, "room is dark") {
+				t.Errorf("the turn says something about lights:\n%s", turn)
+			}
+		})
+	}
+}
+
+func TestZiggyAlwaysKnowsHisRoomIsInTheKitchenAndGoesDarkWithItsLights(t *testing.T) {
+	opening, _ := roomTurn(t, func() bool { return false })
+
+	want := "Your room is in the kitchen: it goes dark when the kitchen lights are off and lights up when they are on."
+	if !strings.Contains(opening, want) {
+		t.Errorf("the persona doesn't say %q", want)
+	}
+}
+
+func TestTheDarkRoomDoesNotChangeTheOpeningInstructions(t *testing.T) {
+	litOpening, _ := roomTurn(t, func() bool { return false })
+	darkOpening, _ := roomTurn(t, func() bool { return true })
+
+	if litOpening != darkOpening {
+		t.Error("the opening instructions differ between a lit and a dark room, which would break the prompt cache")
+	}
+}
