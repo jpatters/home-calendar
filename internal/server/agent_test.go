@@ -19,6 +19,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/jpatters/home-calendar/internal/config"
+	"github.com/jpatters/home-calendar/internal/diary"
 	"github.com/jpatters/home-calendar/internal/hobbies"
 	"github.com/jpatters/home-calendar/internal/memories"
 	"github.com/jpatters/home-calendar/internal/secrets"
@@ -226,7 +227,11 @@ func startServerWith(t *testing.T, dir string, enabled bool, authIssuer string, 
 	if err != nil {
 		t.Fatalf("hobbies.Open: %v", err)
 	}
-	opts := Options{Config: store, Secrets: sec, Memories: mem, Voices: vs, Hobbies: hs, ChatGPTIssuer: authIssuer}
+	ds, err := diary.Open(diary.PathFor(configPath))
+	if err != nil {
+		t.Fatalf("diary.Open: %v", err)
+	}
+	opts := Options{Config: store, Secrets: sec, Memories: mem, Voices: vs, Hobbies: hs, Diary: ds, ChatGPTIssuer: authIssuer}
 	if edit != nil {
 		edit(&opts)
 	}

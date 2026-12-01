@@ -16,12 +16,13 @@ import AssistantPanel from "./AssistantPanel";
 import MemoriesPanel from "./MemoriesPanel";
 import VoicesPanel from "./VoicesPanel";
 import HobbiesPanel from "./HobbiesPanel";
+import DiaryPanel from "./DiaryPanel";
 
 interface Props {
   live: LiveData;
 }
 
-type SectionId = "calendars" | "weather" | "tide" | "snowday" | "baseball" | "hockey" | "pool" | "hottub" | "assistant" | "memories" | "voices" | "hobbies" | "display";
+type SectionId = "calendars" | "weather" | "tide" | "snowday" | "baseball" | "hockey" | "pool" | "hottub" | "assistant" | "memories" | "voices" | "hobbies" | "diary" | "display";
 
 interface Section {
   id: SectionId;
@@ -48,6 +49,7 @@ const SECTIONS: Section[] = [
   { id: "memories", label: "Memories" },
   { id: "voices", label: "Voices" },
   { id: "hobbies", label: "Hobbies" },
+  { id: "diary", label: "Diary" },
   { id: "display", label: "Display" },
 ];
 
@@ -243,6 +245,8 @@ function renderSection(
       return <VoicesPanel />;
     case "hobbies":
       return <HobbiesPanel />;
+    case "diary":
+      return <DiaryPanel />;
     case "display":
       return (
         <DisplayPanel

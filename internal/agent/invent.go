@@ -257,17 +257,6 @@ func (a *Agent) InventHobby(ctx context.Context, existing []types.InventedHobby)
 	if err != nil {
 		return types.InventedHobby{}, err
 	}
-	var out strings.Builder
-	for _, item := range resp.Output {
-		if item.Type != "message" {
-			continue
-		}
-		for _, c := range item.AsMessage().Content {
-			if c.Type == "output_text" {
-				out.WriteString(c.Text)
-			}
-		}
-	}
 	var drawn struct {
 		Name    string `json:"name"`
 		Doing   string `json:"doing"`
@@ -277,7 +266,7 @@ func (a *Agent) InventHobby(ctx context.Context, existing []types.InventedHobby)
 		} `json:"palette"`
 		Frames [][]string `json:"frames"`
 	}
-	if err := json.Unmarshal([]byte(out.String()), &drawn); err != nil {
+	if err := json.Unmarshal([]byte(outputText(resp)), &drawn); err != nil {
 		return types.InventedHobby{}, fmt.Errorf("agent: hobby model's answer isn't a drawing: %w", err)
 	}
 	h := types.InventedHobby{

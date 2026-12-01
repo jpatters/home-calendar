@@ -107,6 +107,9 @@ type Options struct {
 	// Hobbies, when set, returns the hobbies Ziggy invented, oldest first;
 	// it is read every turn.
 	Hobbies func() []types.InventedHobby
+	// Weather, when set, returns the weather widget's latest snapshot; the
+	// diary writer reads the day's forecast from it.
+	Weather func() *types.WeatherSnapshot
 	// Hockey and Baseball, when set, return the latest snapshots of the
 	// scores widgets; a team that won yesterday puts Ziggy in its jersey.
 	// They are read every turn.
@@ -714,6 +717,9 @@ func (a *Agent) instructions(cfg types.Config, caps Capabilities) string {
 	}
 	if caps.Tools.has(showOnScreenTool) {
 		b.WriteString(screenGuidance)
+	}
+	if caps.Tools.has("get_diary") {
+		b.WriteString(diaryGuidance)
 	}
 	if a.opts.Memories != nil {
 		writeMemories(&b, a.opts.Memories.List())
