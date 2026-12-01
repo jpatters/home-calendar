@@ -144,7 +144,7 @@ func (s *Store) Has(date string) bool {
 // oldest entry is dropped.
 func (s *Store) Add(e Entry, covered []LogItem) error {
 	e.Text, e.Biscuit = oneLine(e.Text), oneLine(e.Biscuit)
-	if err := validate(e); err != nil {
+	if err := Validate(e); err != nil {
 		return err
 	}
 	e.Written = e.Written.UTC()
@@ -170,7 +170,10 @@ func same(a, b LogItem) bool {
 	return a.At.Equal(b.At) && a.Speaker == b.Speaker && a.Heard == b.Heard && a.Reply == b.Reply
 }
 
-func validate(e Entry) error {
+// Validate reports why e can't be kept, measuring its text and Biscuit line
+// with whitespace collapsed, as Add keeps them. Written is not looked at.
+func Validate(e Entry) error {
+	e.Text, e.Biscuit = oneLine(e.Text), oneLine(e.Biscuit)
 	if t, err := time.Parse(time.DateOnly, e.Date); err != nil || t.Format(time.DateOnly) != e.Date {
 		return invalid("The diary date must look like 2026-11-29.")
 	}
