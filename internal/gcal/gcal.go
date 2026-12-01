@@ -268,7 +268,8 @@ func (c *Client) DeleteEvent(ctx context.Context, calID, eventID string) error {
 }
 
 // eventTime converts t to the API's start/end form. Timed values carry the
-// UTC offset in dateTime, plus timeZone when t's location has an IANA name.
+// UTC offset in dateTime, plus timeZone when t's location has an IANA name (not "Local", which Go
+// uses when TZ is unset, nor a zone file path, which it uses for such a TZ).
 // For a patch the other form is sent as null, because the API merges a patch
 // into the stored start/end rather than replacing it.
 func eventTime(t time.Time, allDay, patch bool) *calendar.EventDateTime {
@@ -280,8 +281,10 @@ func eventTime(t time.Time, allDay, patch bool) *calendar.EventDateTime {
 		return dt
 	}
 	dt := &calendar.EventDateTime{DateTime: t.Format(time.RFC3339)}
-	if name := t.Location().String(); name != "Local" && name != "" {
-		dt.TimeZone = name
+	if name := t.Location().String(); name != "Local" {
+		if _, err := time.LoadLocation(name); err == nil {
+			dt.TimeZone = name
+		}
 	}
 	if patch {
 		dt.NullFields = []string{"Date"}
