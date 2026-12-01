@@ -34,6 +34,10 @@ type WeatherSource interface {
 	Snapshot() *types.WeatherSnapshot
 }
 
+type TideSource interface {
+	Snapshot() *types.TideSnapshot
+}
+
 // HotTubControl is satisfied by *hottub.Fetcher.
 type HotTubControl interface {
 	Snapshot() *types.HotTubSnapshot
@@ -58,6 +62,7 @@ type Deps struct {
 	Hockey   HockeySource
 	Baseball BaseballSource
 	Weather  WeatherSource
+	Tide     TideSource
 	HotTub   HotTubControl
 	Pool     PoolControl
 	Memories MemoryStore
@@ -90,6 +95,7 @@ func All(d Deps) []agent.Tool {
 	all = append(all,
 		getScores(d),
 		getWeather(d),
+		getTides(d),
 		getHotTub(d),
 		setHotTubTarget(d),
 		getPool(d),
@@ -113,7 +119,7 @@ func All(d Deps) []agent.Tool {
 // readOnly names the tools that only look things up, the ones code run by
 // run_code may call.
 var readOnly = map[string]bool{
-	"list_events": true, "get_scores": true, "get_weather": true, "get_hot_tub": true,
+	"list_events": true, "get_scores": true, "get_weather": true, "get_tides": true, "get_hot_tub": true,
 	"get_pool": true, "list_devices": true, "get_lists": true,
 }
 
