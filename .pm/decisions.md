@@ -17,3 +17,9 @@
 - **Decision:** The owner's local edit to `cmd/reminders-bridge/com.home-calendar.reminders-bridge.plist` (his user name and real Reminders token) is never committed. Before each recorded gate run and push, the PM stashes that one file with `git stash`, and restores it with `git stash pop` directly after.
 - **Rationale:** The gate result is recorded only for a clean working tree, and the file holds a secret. The user selected this option in the session on 2026-11-30.
 - **Decided by:** Jordan Patterson
+
+## 2026-12-01: Timers are built before the announce action is tested; older TZ test gets its own pull request
+
+- **Decision:** 1. The timers feature is built with the full design (server-owned timers, countdown on the display, spoken announcement through the Home Assistant action `assist_satellite.announce` on one satellite selected in admin) although nobody tested that action on the owner's voice device. The owner accepts that the announcement part can need a change after his test. 2. Feature 5 was delivered as two pull requests: Biscuit's behaviours (#48) and the diary (#49). 3. The older test `TestWebSearchNamesTheZoneTimeLocalCameFrom`, which fails when the shell sets `TZ`, is corrected in a separate small pull request. It starts from the tide tool branch, not from `main`, because `main` has no `.pm/` policy files yet and the gates cannot run without them.
+- **Rationale:** The owner selected "Not tested: build it as designed" and "Yes, separate small PR" in the session on 2026-12-01. The countdown on the display does not depend on the announce action.
+- **Decided by:** Jordan Patterson
