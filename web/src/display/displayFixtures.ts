@@ -26,6 +26,7 @@ export function buildConfig(
       timezone: "UTC",
       location: "Test",
       enabled: overrides.weatherEnabled ?? true,
+      ecowittUrl: "",
     },
     tide: {
       stationCode: "01710",

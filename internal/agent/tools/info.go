@@ -44,7 +44,7 @@ func getScores(d Deps) agent.Tool {
 func getWeather(d Deps) agent.Tool {
 	return tool[noArgs]{
 		name:        "get_weather",
-		description: "Get current weather conditions and the daily forecast. Temperatures are Celsius.",
+		description: "Get current weather conditions and the daily forecast. Temperatures are Celsius. The station block, when present, holds live readings from the home's own weather station.",
 		schema:      object(map[string]any{}),
 		fn: func(ctx context.Context, _ noArgs) (any, error) {
 			if d.Weather != nil {

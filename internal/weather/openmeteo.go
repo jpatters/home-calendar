@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"net/url"
@@ -17,9 +18,18 @@ import (
 type Fetcher struct {
 	client *http.Client
 
-	mu       sync.RWMutex
-	snapshot *types.WeatherSnapshot
-	lastErr  error
+	// emitMu is held while a snapshot is made and handed to onUpdate, so
+	// onUpdate sees snapshots in the order they were made. It is taken
+	// before mu, never after, and mu is never held across onUpdate.
+	emitMu sync.Mutex
+
+	mu               sync.RWMutex
+	snapshot         *types.WeatherSnapshot
+	openMeteoSnap    *types.WeatherSnapshot
+	ecowittReading   *EcowittReading
+	ecowittUpdatedAt time.Time
+	ecowittExpiry    *time.Timer
+	lastErr          error
 
 	cancel   context.CancelFunc
 	doneWG   sync.WaitGroup
@@ -37,14 +47,25 @@ func (f *Fetcher) HTTPClient() *http.Client {
 	return f.client
 }
 
+// Snapshot returns a copy of the latest snapshot. Its Station block is
+// dropped when the reading behind it is older than ecowittMaxAge, even if
+// the expiry broadcast has not run yet.
 func (f *Fetcher) Snapshot() *types.WeatherSnapshot {
 	f.mu.RLock()
 	defer f.mu.RUnlock()
-	if f.snapshot == nil {
+	src := f.snapshot
+	if src == nil {
 		return nil
 	}
-	s := *f.snapshot
-	s.Daily = append([]types.WeatherDaily(nil), f.snapshot.Daily...)
+	if src.Station != nil && time.Since(f.ecowittUpdatedAt) > ecowittMaxAge {
+		src = f.openMeteoSnap
+	}
+	s := *src
+	s.Daily = append([]types.WeatherDaily(nil), src.Daily...)
+	if src.Station != nil {
+		st := *src.Station
+		s.Station = &st
+	}
 	return &s
 }
 
@@ -54,6 +75,10 @@ func (f *Fetcher) Start(parent context.Context, w types.Weather, interval time.D
 	f.cancel = cancel
 	f.doneWG.Add(1)
 	go f.loop(ctx, w, interval)
+	if w.EcowittURL != "" {
+		f.doneWG.Add(1)
+		go f.loopEcowitt(ctx, w)
+	}
 }
 
 func (f *Fetcher) Stop() {
@@ -62,10 +87,37 @@ func (f *Fetcher) Stop() {
 		f.doneWG.Wait()
 		f.cancel = nil
 	}
+	// emitMu makes an expiry that is already running finish first; any
+	// later one sees the cancelled context and does nothing.
+	f.emitMu.Lock()
+	defer f.emitMu.Unlock()
 	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.ecowittExpiry != nil {
+		f.ecowittExpiry.Stop()
+		f.ecowittExpiry = nil
+	}
 	f.snapshot = nil
+	f.openMeteoSnap = nil
+	f.ecowittReading = nil
+	f.ecowittUpdatedAt = time.Time{}
 	f.lastErr = nil
+}
+
+// publish applies change to the cached state, makes the merged snapshot
+// and hands it to onUpdate. Calls are serialised, so onUpdate receives
+// snapshots in the order they were made.
+func (f *Fetcher) publish(w types.Weather, change func()) {
+	f.emitMu.Lock()
+	defer f.emitMu.Unlock()
+	f.mu.Lock()
+	change()
+	merged := f.mergedLocked(w)
+	f.snapshot = merged
 	f.mu.Unlock()
+	if merged != nil && f.onUpdate != nil {
+		f.onUpdate(merged)
+	}
 }
 
 func (f *Fetcher) RefreshNow(ctx context.Context, w types.Weather) {
@@ -152,13 +204,124 @@ func (f *Fetcher) fetch(ctx context.Context, w types.Weather) {
 	}
 	snap := toSnapshot(body, w)
 
-	f.mu.Lock()
-	f.snapshot = snap
-	f.lastErr = nil
-	f.mu.Unlock()
-	if f.onUpdate != nil {
-		f.onUpdate(snap)
+	f.publish(w, func() {
+		f.openMeteoSnap = snap
+		f.lastErr = nil
+	})
+}
+
+func (f *Fetcher) loopEcowitt(ctx context.Context, w types.Weather) {
+	defer f.doneWG.Done()
+	f.fetchEcowitt(ctx, w)
+	t := time.NewTicker(ecowittInterval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			f.fetchEcowitt(ctx, w)
+		}
 	}
+}
+
+// maxEcowittBodyBytes caps how much of a gateway response is read.
+const maxEcowittBodyBytes = 1 << 20
+
+func (f *Fetcher) fetchEcowitt(ctx context.Context, w types.Weather) {
+	if w.EcowittURL == "" {
+		return
+	}
+	reading, ok := f.readEcowitt(ctx, w.EcowittURL)
+	if !ok {
+		return
+	}
+	f.publish(w, func() {
+		now := time.Now()
+		f.ecowittReading = &reading
+		f.ecowittUpdatedAt = now
+		if f.ecowittExpiry != nil {
+			f.ecowittExpiry.Stop()
+		}
+		f.ecowittExpiry = time.AfterFunc(ecowittMaxAge, func() { f.expireEcowitt(ctx, w, now) })
+	})
+}
+
+// readEcowitt polls the gateway once. It reports false and logs the cause
+// when the gateway gives no usable reading.
+func (f *Fetcher) readEcowitt(ctx context.Context, gatewayURL string) (EcowittReading, bool) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, gatewayURL, nil)
+	if err != nil {
+		log.Printf("ecowitt: %v", err)
+		return EcowittReading{}, false
+	}
+	resp, err := f.client.Do(req)
+	if err != nil {
+		log.Printf("ecowitt: %v", err)
+		return EcowittReading{}, false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		log.Printf("ecowitt: http %d", resp.StatusCode)
+		return EcowittReading{}, false
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxEcowittBodyBytes+1))
+	if err != nil {
+		log.Printf("ecowitt: read body: %v", err)
+		return EcowittReading{}, false
+	}
+	if len(body) > maxEcowittBodyBytes {
+		log.Printf("ecowitt: response larger than %d bytes", maxEcowittBodyBytes)
+		return EcowittReading{}, false
+	}
+	reading, err := parseEcowittLiveData(body)
+	if err != nil {
+		log.Printf("ecowitt: %v", err)
+		return EcowittReading{}, false
+	}
+	if !reading.HasOutdoor && !reading.HasIndoor {
+		log.Printf("ecowitt: response had no recognised sensor blocks")
+		return EcowittReading{}, false
+	}
+	return reading, true
+}
+
+// expireEcowitt runs ecowittMaxAge after the reading taken at readAt. It
+// discards that reading and broadcasts the plain Open-Meteo snapshot in its
+// place. It does nothing when a newer reading has replaced it or when the
+// fetcher has been stopped.
+func (f *Fetcher) expireEcowitt(ctx context.Context, w types.Weather, readAt time.Time) {
+	f.emitMu.Lock()
+	defer f.emitMu.Unlock()
+	if ctx.Err() != nil {
+		return
+	}
+	f.mu.Lock()
+	if f.ecowittReading == nil || !f.ecowittUpdatedAt.Equal(readAt) {
+		f.mu.Unlock()
+		return
+	}
+	f.ecowittReading = nil
+	merged := f.mergedLocked(w)
+	f.snapshot = merged
+	f.mu.Unlock()
+	if merged != nil && f.onUpdate != nil {
+		f.onUpdate(merged)
+	}
+}
+
+// mergedLocked returns a snapshot combining the latest Open-Meteo result with
+// any cached Ecowitt reading. Caller must hold f.mu.
+func (f *Fetcher) mergedLocked(w types.Weather) *types.WeatherSnapshot {
+	if f.openMeteoSnap == nil {
+		return nil
+	}
+	base := *f.openMeteoSnap
+	base.Daily = append([]types.WeatherDaily(nil), f.openMeteoSnap.Daily...)
+	if f.ecowittReading == nil || time.Since(f.ecowittUpdatedAt) > ecowittMaxAge {
+		return &base
+	}
+	return mergeEcowitt(&base, *f.ecowittReading, f.ecowittUpdatedAt, w.Units)
 }
 
 func (f *Fetcher) setErr(err error) {
