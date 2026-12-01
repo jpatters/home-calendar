@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { roomRects, type Rect, type RoomInput } from "./room";
+import { CAGE, roomRects, type Rect, type RoomInput } from "./room";
 
 const base: RoomInput = { sky: "day", conditions: "none", biscuit: "nap", tick: 3, blanket: "#5b7fd6" };
 
@@ -102,5 +102,42 @@ describe("roomRects with the lights off", () => {
 
   test("a lit room is drawn as before", () => {
     expect(roomRects({ ...base, dark: false })).toEqual(lit());
+  });
+});
+
+describe("roomRects Biscuit", () => {
+  const states = ["nap", "wheel", "eat", "drink", "groom", "peek", "dig"] as const;
+  const drawn = (biscuit: (typeof states)[number], tick = 3) => JSON.stringify(lit({ biscuit, tick }));
+
+  test("each state is drawn differently", () => {
+    expect(new Set(states.map((s) => drawn(s))).size).toBe(states.length);
+  });
+
+  test.each(states)("%s is dimmed with the lights off, in the same places", (biscuit) => {
+    const l = lit({ biscuit });
+    const d = dark({ biscuit });
+    expect(d).toHaveLength(l.length);
+    expect(d.filter((r, i) => r.fill !== l[i].fill).length).toBeGreaterThan(0);
+    d.forEach((r, i) => {
+      if (inPane(r)) return;
+      expect(luminance(r.fill)).toBeLessThanOrEqual(luminance(l[i].fill));
+    });
+  });
+
+  test.each(["eat", "drink", "groom", "dig", "peek", "wheel"] as const)("%s has two frames", (biscuit) => {
+    expect(drawn(biscuit, 0)).not.toBe(drawn(biscuit, 1));
+  });
+
+  test("she stays inside her cage", () => {
+    const cage = CAGE;
+    const nap = lit({ biscuit: "nap" }).map((r) => JSON.stringify(r));
+    for (const biscuit of states) {
+      for (const r of lit({ biscuit }).filter((r) => !nap.includes(JSON.stringify(r)))) {
+        expect(r.x).toBeGreaterThanOrEqual(cage.x);
+        expect(r.x + r.w).toBeLessThanOrEqual(cage.x + cage.w);
+        expect(r.y).toBeGreaterThanOrEqual(cage.y);
+        expect(r.y + r.h).toBeLessThanOrEqual(cage.y + cage.h);
+      }
+    }
   });
 });

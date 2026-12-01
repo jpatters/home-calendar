@@ -1,13 +1,14 @@
 import { useEffect, useState, type KeyboardEvent } from "react";
 import type { Agent, AgentSnapshot, AgentState, InventedHobby, WeatherSnapshot } from "../../types";
 import PixelSprite from "./PixelSprite";
-import { sceneFor, type Activity, type Pose, type TeamGame } from "./scene";
+import { sceneFor, type Activity, type Biscuit, type Pose, type TeamGame } from "./scene";
 import { jerseyColours } from "./sprites/jerseys";
 import { CHAR_H, CHAR_W, SLEEP_VISIBLE_ROWS, composeCharacter, type Face, type Hold } from "./sprites/character";
 import {
   ROOM_H,
   ROOM_W,
   BEDSIDE_X,
+  CAGE,
   HOBBY_X,
   INVENTED_X,
   LOOKOUT_X,
@@ -51,7 +52,17 @@ const SEND_FAILED_REPLY = "I couldn't reach the server. Try again.";
 
 type Speech = Pick<AgentSnapshot, "state" | "reply" | "at" | "spoken">;
 
-const POSE_LABEL: Record<Exclude<Pose, "invented">, string> = {
+const BISCUIT_LABEL: Record<Biscuit, string> = {
+  nap: "napping in her nest",
+  wheel: "running on her wheel",
+  eat: "eating",
+  drink: "drinking",
+  groom: "washing her face",
+  peek: "looking out at the room",
+  dig: "digging in her bedding",
+};
+
+const POSE_LABEL:Record<Exclude<Pose, "invented">, string> = {
   idle: "idle",
   think: "thinking",
   lookout: "looking out the window",
@@ -305,6 +316,17 @@ export default function AgentPanel({
             ))}
           </g>
         </svg>
+        <div
+          role="group"
+          aria-label={`Biscuit is ${BISCUIT_LABEL[scene.biscuit]}`}
+          style={{
+            position: "absolute",
+            left: pct(CAGE.x, ROOM_W),
+            top: pct(CAGE.y, ROOM_H),
+            width: pct(CAGE.w, ROOM_W),
+            height: pct(CAGE.h, ROOM_H),
+          }}
+        />
         {bubble && <div className="agent-bubble">{bubble}</div>}
         <div
           className={`agent-character${scene.pose === "lookout" ? " to-window" : ""}${
