@@ -4,7 +4,7 @@ import Display from "./Display";
 import { buildConfig, buildLive } from "./displayFixtures";
 import { sceneFor } from "./agent/scene";
 import { jerseyColours } from "./agent/sprites/jerseys";
-import type { HockeySnapshot, InventedHobby } from "../types";
+import type { HockeySnapshot, InventedHobby, WeatherSnapshot } from "../types";
 
 vi.mock("./CalendarView", () => ({
   default: () => <div data-testid="calendar-view" />,
@@ -210,6 +210,79 @@ describe("Display assistant", () => {
     test("Ziggy's room is dark when the kitchen lights are off", () => {
       render(<Display live={{ ...buildLive(buildConfig({ agentEnabled: true })), room: { dark: true } }} />);
       expect(screen.getByRole("group", { name: "Room is dark" })).toBeTruthy();
+    });
+  });
+
+  describe("window", () => {
+    // Open-Meteo says overcast; the station's solar sensor reads a clear sky at the configured place.
+    // The place's local mean time is the clock's, so noon is high in the sky wherever the tests run.
+    const noon = new Date(2026, 6, 15, 12, 0);
+    const longitude = -noon.getTimezoneOffset() / 4;
+    const overcastWithBrightSun = (): WeatherSnapshot => ({
+      updatedAt: noon.toISOString(),
+      units: "metric",
+      timezone: "UTC",
+      current: {
+        time: "2026-07-15T12:00",
+        temperatureC: 20,
+        apparentC: 20,
+        humidity: 50,
+        windSpeed: 5,
+        weatherCode: 3,
+        isDay: true,
+        precipitation: 0,
+      },
+      daily: [
+        {
+          date: "2026-07-15",
+          maxC: 22,
+          minC: 12,
+          weatherCode: 3,
+          sunrise: "2026-07-15T05:00",
+          sunset: "2026-07-15T21:00",
+          precipMM: 0,
+          windSpeedMax: 5,
+        },
+      ],
+      station: {
+        updatedAt: noon.toISOString(),
+        hasOutdoor: true,
+        hasIndoor: false,
+        indoorTempC: 0,
+        indoorHumidity: 0,
+        pressureHPa: 1013,
+        windGust: 0,
+        windDirection: 0,
+        hasSolar: true,
+        solarWM2: 900,
+        hasRain: false,
+        rainRate: 0,
+        rainEvent: 0,
+        rainDaily: 0,
+        rainWeekly: 0,
+        rainMonthly: 0,
+        rainYearly: 0,
+      },
+    });
+    const sunDrawn = (live: ReturnType<typeof buildLive>) => {
+      vi.useFakeTimers();
+      vi.setSystemTime(noon);
+      render(<Display live={live} />);
+      return screen.getByRole("region", { name: "Assistant" }).querySelector('rect[fill="#ffd84a"]') !== null;
+    };
+    const liveAt = (latitude: number) => {
+      const config = buildConfig({ agentEnabled: true });
+      config.weather = { ...config.weather, latitude, longitude };
+      return { ...buildLive(config), weather: overcastWithBrightSun() };
+    };
+
+    test("follows the station's solar reading at the configured latitude and longitude", () => {
+      expect(sunDrawn(liveAt(45))).toBe(true);
+    });
+
+    test("a sun below the horizon at the configured place leaves the window to Open-Meteo", () => {
+      // At 80 degrees south it is polar night in July, so the sun does not rise.
+      expect(sunDrawn(liveAt(-80))).toBe(false);
     });
   });
 

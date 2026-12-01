@@ -8,6 +8,7 @@ import type {
   HockeySnapshot,
   WeatherSnapshot,
 } from "../../types";
+import { clearSkyIrradiance, solarElevation } from "./sun";
 
 /** A hobby Ziggy keeps himself busy with when nobody needs him. */
 export type Hobby = "read" | "game" | "paint" | "music";
@@ -26,6 +27,8 @@ export type Sky = "day" | "dusk" | "night";
  */
 export type Biscuit = "nap" | "wheel" | "eat" | "drink" | "groom" | "peek" | "dig";
 export type Conditions = "none" | "partly" | "overcast" | "rain" | "snow" | "fog" | "thunder";
+/** How hard the wind blows, which sets how much the tree outside the window sways. */
+export type Wind = "calm" | "breeze" | "windy" | "strong";
 export type OutfitId =
   | "winter"
   | "spring"
@@ -111,6 +114,8 @@ export interface SceneInput {
   invented?: string[];
   /** The latest games of the followed teams; a win yesterday puts Ziggy in a jersey. */
   teamGames?: TeamGame[];
+  /** Where the weather is for; without it the weather station's solar reading is not used. */
+  location?: { latitude: number; longitude: number };
 }
 
 export interface Scene {
@@ -120,6 +125,9 @@ export interface Scene {
   jersey?: Jersey;
   sky: Sky;
   conditions: Conditions;
+  wind: Wind;
+  /** The tree outside the window has leaves; it is bare from December to February. */
+  leaves: boolean;
   biscuit: Biscuit;
   /** What Ziggy is up to, even while a turn interrupts it; null in quiet hours. */
   activity: Activity | null;
@@ -349,6 +357,71 @@ function conditionsFor(code: number): Conditions {
   return "none";
 }
 
+/** Above this temperature, in the snapshot's units, precipitation falls as rain. */
+const FREEZING = { metric: 0, imperial: 32 };
+
+// The station's rain gauge decides whether it is raining now. Falling rain is
+// rain above freezing (Open-Meteo's thunder is kept, since it draws rain too)
+// and snow at or below it; a dry gauge turns Open-Meteo's rain into overcast.
+// The gauge does not register snow, fog or lightning, so with no rain on it
+// those stay as Open-Meteo reports them.
+function conditionsAfterGauge(reported: Conditions, weather: WeatherSnapshot): Conditions {
+  const station = weather.station;
+  if (!station?.hasRain) return reported;
+  if (station.rainRate > 0) {
+    const freezing = FREEZING[weather.units === "imperial" ? "imperial" : "metric"];
+    if (weather.current.temperatureC <= freezing) return "snow";
+    return reported === "thunder" ? "thunder" : "rain";
+  }
+  return reported === "rain" ? "overcast" : reported;
+}
+
+/** The station's solar reading counts only with the sun at least this high, in degrees. */
+const MIN_SUN_ELEVATION = 10;
+/** The solar reading, as a share of the clear-sky value, from which the sky is clear. */
+const CLEAR_SKY_RATIO = 0.7;
+/** The same, from which the sky is partly cloudy; below it the sky is overcast. */
+const PARTLY_CLOUDY_RATIO = 0.35;
+
+// By day, with the sun high enough, the station's solar reading says how much
+// cloud there is: it is compared with what a clear sky would give at the
+// sun's height. Other conditions (rain, snow, fog, thunder) are not touched.
+function conditionsAfterSolar(
+  reported: Conditions,
+  sky: Sky,
+  now: Date,
+  weather: WeatherSnapshot,
+  location: SceneInput["location"],
+): Conditions {
+  const station = weather.station;
+  if (!station?.hasSolar || !location || sky !== "day") return reported;
+  if (reported !== "none" && reported !== "partly" && reported !== "overcast") return reported;
+  const elevation = solarElevation(now, location.latitude, location.longitude);
+  if (elevation < MIN_SUN_ELEVATION) return reported;
+  const clear = clearSkyIrradiance(elevation);
+  if (station.solarWM2 >= CLEAR_SKY_RATIO * clear) return "none";
+  return station.solarWM2 >= PARTLY_CLOUDY_RATIO * clear ? "partly" : "overcast";
+}
+
+/** The wind speeds, in km/h, from which the wind is a breeze, windy and strong. */
+const BREEZE_KMH = 10;
+const WINDY_KMH = 30;
+const STRONG_KMH = 50;
+const KMH_PER_MPH = 1.609344;
+
+// The faster of the wind and, with a station, its gust.
+function windFor(weather: WeatherSnapshot | null): Wind {
+  if (!weather) return "calm";
+  const speed = Math.max(weather.current.windSpeed, weather.station?.windGust ?? 0);
+  const kmh = weather.units === "imperial" ? speed * KMH_PER_MPH : speed;
+  if (kmh >= STRONG_KMH) return "strong";
+  if (kmh >= WINDY_KMH) return "windy";
+  return kmh >= BREEZE_KMH ? "breeze" : "calm";
+}
+
+/** The months (from 0 for January) the tree outside the window is bare. */
+const BARE_MONTHS = [11, 0, 1];
+
 export function sceneFor({
   now,
   weather,
@@ -359,6 +432,7 @@ export function sceneFor({
   quietEnd,
   invented = [],
   teamGames = [],
+  location,
 }: SceneInput): Scene {
   const today = localDate(now);
   const minute = now.getHours() * 60 + now.getMinutes();
@@ -369,12 +443,24 @@ export function sceneFor({
   const outfit: OutfitId = quiet
     ? "pajamas"
     : (holiday ?? (jersey ? "jersey" : (holidayOutfitFor(now, HOLIDAY_LEAD_DAYS) ?? seasonOutfit(now.getMonth()))));
+  const sky = skyFor(minute, today, weather);
+  const conditions = weather
+    ? conditionsAfterSolar(
+        conditionsAfterGauge(conditionsFor(weather.current.weatherCode), weather),
+        sky,
+        now,
+        weather,
+        location,
+      )
+    : "none";
   return {
     pose: poseFor(agentState, tool, awaitingReply, activity),
     outfit,
     jersey: outfit === "jersey" && jersey ? { sport: jersey.sport, abbr: jersey.abbr, name: jersey.name } : undefined,
-    sky: skyFor(minute, today, weather),
-    conditions: weather ? conditionsFor(weather.current.weatherCode) : "none",
+    sky,
+    conditions,
+    wind: windFor(weather),
+    leaves: !BARE_MONTHS.includes(now.getMonth()),
     biscuit: biscuitFor(today, minute, quiet),
     activity,
   };
