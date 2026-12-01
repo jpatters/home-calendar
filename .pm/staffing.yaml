@@ -1,0 +1,14 @@
+max_parallel_workers: 3
+
+# Ordered from the lowest tier to the highest tier.
+# "model" is a model alias of the runtime, for example haiku, sonnet, opus.
+tiers:
+  fast:
+    runtime: claude-code
+    model: haiku
+  balanced:
+    runtime: claude-code
+    model: sonnet
+  strongest:
+    runtime: claude-code
+    model: opus
