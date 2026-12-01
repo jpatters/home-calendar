@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -283,6 +285,101 @@ func TestAnAnnouncementThatCantConnectIsTriedAgain(t *testing.T) {
 	settle()
 	if got := tries.Load(); got != announceTries {
 		t.Errorf("Home Assistant was tried %d times, want %d", got, announceTries)
+	}
+}
+
+// logLines collects what the server logs from now until the test ends.
+type logLines struct {
+	mu  sync.Mutex
+	buf strings.Builder
+}
+
+func (l *logLines) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.buf.Write(p)
+}
+
+func (l *logLines) count(part string) int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return strings.Count(l.buf.String(), part)
+}
+
+func captureLog(t *testing.T) *logLines {
+	t.Helper()
+	l := &logLines{}
+	prev := log.Writer()
+	log.SetOutput(io.MultiWriter(prev, l))
+	t.Cleanup(func() { log.SetOutput(prev) })
+	return l
+}
+
+const skipped = "ended; not announced, as it was dismissed, cancelled or removed"
+
+func TestATimerDismissedBeforeItsAnnouncementIsTriedAgainIsNotAnnounced(t *testing.T) {
+	logs := captureLog(t)
+	ha := voiceDevice(t)
+	ha.BusySatellite(1)
+	ta := startTimerApp(t, t.TempDir(), &testClock{now: time.Date(2026, 12, 1, 17, 0, 0, 0, time.UTC)}, ha, "", func(o *Options) { o.announceRetry = 300 * time.Millisecond })
+	ta.chooseVoiceDevice(t, kitchenVoice)
+	pasta := ta.set(t, "pasta", "", time.Minute)
+	ta.clk.Advance(time.Minute)
+	eventually(t, "the first try", func() bool { return serviceCalls(ha) == 1 })
+
+	if err := ta.srv.timers.Dismiss(pasta.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	eventually(t, "the skip to be logged", func() bool { return logs.count(pasta.ID+" "+skipped) == 1 })
+	settle()
+	if got := ha.Attempts(); got != 1 {
+		t.Errorf("Home Assistant was contacted %d times, want only the first try", got)
+	}
+	if got := logs.count(skipped); got != 1 {
+		t.Errorf("the skip was logged %d times, want once", got)
+	}
+}
+
+func TestATimerRemovedAfterFiveMinutesBeforeItsAnnouncementIsTriedAgainIsNotAnnounced(t *testing.T) {
+	logs := captureLog(t)
+	ha := voiceDevice(t)
+	ha.BusySatellite(1)
+	ta := startTimerApp(t, t.TempDir(), &testClock{now: time.Date(2026, 12, 1, 17, 0, 0, 0, time.UTC)}, ha, "", func(o *Options) { o.announceRetry = 300 * time.Millisecond })
+	ta.chooseVoiceDevice(t, kitchenVoice)
+	pasta := ta.set(t, "pasta", "", time.Minute)
+	ta.clk.Advance(time.Minute)
+	eventually(t, "the first try", func() bool { return serviceCalls(ha) == 1 })
+
+	ta.clk.Advance(timers.ShowEndedFor)
+	eventually(t, "the timer to be removed", func() bool { return len(ta.list()) == 0 })
+
+	eventually(t, "the skip to be logged", func() bool { return logs.count(pasta.ID+" "+skipped) == 1 })
+	if got := ha.Attempts(); got != 1 {
+		t.Errorf("Home Assistant was contacted %d times, want only the first try", got)
+	}
+}
+
+func TestATimerCancelledWhileAnotherIsBeingAnnouncedIsNotAnnounced(t *testing.T) {
+	logs := captureLog(t)
+	ha := voiceDevice(t)
+	ha.DelayServices(300 * time.Millisecond)
+	ta := newTimerApp(t, ha)
+	ta.set(t, "pasta", "", time.Minute)
+	eggs := ta.set(t, "eggs", "", time.Minute+time.Second)
+	ta.clk.Advance(time.Minute + time.Second)
+	eventually(t, "the pasta timer's announcement", func() bool { return len(ta.announcements()) == 1 })
+
+	if _, err := ta.srv.timers.Cancel(eggs.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	eventually(t, "the skip to be logged", func() bool { return logs.count(eggs.ID+" "+skipped) == 1 })
+	if got := ta.announcements(); !slices.Equal(got, []string{"Your pasta timer is done."}) {
+		t.Errorf("announcements = %q, want only the pasta timer", got)
+	}
+	if got := ha.Attempts(); got != 1 {
+		t.Errorf("Home Assistant was contacted %d times, want only for the pasta timer", got)
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -105,6 +106,14 @@ func (h *timerHolder) tick() []types.Timer {
 	return ended
 }
 
+// stillEnded reports whether the timer with id is still there as an ended
+// timer, so not dismissed, cancelled or removed.
+func (h *timerHolder) stillEnded(id string) bool {
+	list := h.store.List()
+	i := slices.IndexFunc(list, func(t types.Timer) bool { return t.ID == id })
+	return i >= 0 && !list[i].Ended.IsZero()
+}
+
 // Current is the list as the displays are told it.
 func (h *timerHolder) Current() *types.Timers {
 	return &types.Timers{Now: h.now(), Timers: h.store.List()}
@@ -172,10 +181,15 @@ func (s *Server) runAnnouncer(ctx context.Context, retry time.Duration) {
 // failure to reach Home Assistant, up to announceTries times. It doesn't try
 // again when the announcement may have been made (ErrUnconfirmed), or when
 // Home Assistant rejected the token (repeated failed sign-ins can get this
-// server banned).
+// server banned). Before every try it checks that the timer is still shown
+// as ended, and skips one that was dismissed, cancelled or removed since.
 func (s *Server) announce(ctx context.Context, t types.Timer, retry time.Duration) {
 	message := timers.Announcement(t)
 	for try := 1; ; try++ {
+		if !s.timers.stillEnded(t.ID) {
+			log.Printf("timers: %s ended; not announced, as it was dismissed, cancelled or removed", t.ID)
+			return
+		}
 		ha := s.secrets.HomeAssistant()
 		device := s.cfg.Get().Agent.AnnounceDevice
 		switch {
