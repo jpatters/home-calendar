@@ -221,6 +221,7 @@ export interface WeatherStation {
   windGust: number;
   windDirection: number;
   solarWM2: number;
+  hasRain: boolean;
   rainRate: number;
   rainEvent: number;
   rainDaily: number;

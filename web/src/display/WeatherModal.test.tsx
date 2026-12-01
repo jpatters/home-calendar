@@ -26,6 +26,7 @@ function stationFixture() {
     windGust: 4.1,
     windDirection: 207,
     solarWM2: 120.0,
+    hasRain: true,
     rainRate: 0.4,
     rainEvent: 0.8,
     rainDaily: 2.5,
@@ -205,6 +206,20 @@ describe("WeatherModal", () => {
     expect(body).toMatch(/120\.0\s*W\/m²/); // solar
     expect(body).toMatch(/2\.50\s*mm/); // rain daily
     expect(body).toMatch(/150\.0\s*mm/); // rain yearly
+  });
+
+  test("a rain rate of 0 is shown as a reading", () => {
+    const station = { ...stationFixture(), rainRate: 0, rainDaily: 0 };
+    render(<WeatherModal weather={{ ...buildSevenDaySnapshot(), station }} config={metricConfig} onClose={() => {}} />);
+    expect(screen.getByText("Rain rate")).toBeTruthy();
+    expect(document.body.textContent ?? "").toMatch(/0\.00\s*mm\/h/);
+  });
+
+  test("Live Station page shows no rain rows when the station has no rain reading", () => {
+    const station = { ...stationFixture(), hasRain: false, rainRate: 0, rainDaily: 0 };
+    render(<WeatherModal weather={{ ...buildSevenDaySnapshot(), station }} config={metricConfig} onClose={() => {}} />);
+    expect(screen.getByText("Wind gust")).toBeTruthy();
+    expect(screen.queryAllByText(/^rain/i)).toHaveLength(0);
   });
 
   test("header shows Today / Tomorrow / weekday labels", () => {

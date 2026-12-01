@@ -81,30 +81,34 @@ function StationPage({ station, units }: { station: WeatherStation; units: strin
               <dt>Solar</dt>
               <dd>{fmt(station.solarWM2)} W/m²</dd>
             </div>
-            <div>
-              <dt>Rain rate</dt>
-              <dd>{fmt(station.rainRate, 2)} {rainPerHr}</dd>
-            </div>
-            <div>
-              <dt>Rain event</dt>
-              <dd>{fmt(station.rainEvent, 2)} {rainUnit}</dd>
-            </div>
-            <div>
-              <dt>Rain today</dt>
-              <dd>{fmt(station.rainDaily, 2)} {rainUnit}</dd>
-            </div>
-            <div>
-              <dt>Rain week</dt>
-              <dd>{fmt(station.rainWeekly, 2)} {rainUnit}</dd>
-            </div>
-            <div>
-              <dt>Rain month</dt>
-              <dd>{fmt(station.rainMonthly, 2)} {rainUnit}</dd>
-            </div>
-            <div>
-              <dt>Rain year</dt>
-              <dd>{fmt(station.rainYearly, 1)} {rainUnit}</dd>
-            </div>
+            {station.hasRain && (
+              <>
+                <div>
+                  <dt>Rain rate</dt>
+                  <dd>{fmt(station.rainRate, 2)} {rainPerHr}</dd>
+                </div>
+                <div>
+                  <dt>Rain event</dt>
+                  <dd>{fmt(station.rainEvent, 2)} {rainUnit}</dd>
+                </div>
+                <div>
+                  <dt>Rain today</dt>
+                  <dd>{fmt(station.rainDaily, 2)} {rainUnit}</dd>
+                </div>
+                <div>
+                  <dt>Rain week</dt>
+                  <dd>{fmt(station.rainWeekly, 2)} {rainUnit}</dd>
+                </div>
+                <div>
+                  <dt>Rain month</dt>
+                  <dd>{fmt(station.rainMonthly, 2)} {rainUnit}</dd>
+                </div>
+                <div>
+                  <dt>Rain year</dt>
+                  <dd>{fmt(station.rainYearly, 1)} {rainUnit}</dd>
+                </div>
+              </>
+            )}
           </>
         )}
       </dl>
