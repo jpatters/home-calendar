@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -551,13 +552,14 @@ func TestFetcherDropsStationWhenGatewayStopsAnswering(t *testing.T) {
 	}
 
 	// Displays are told without waiting for the next Open-Meteo poll (1h here).
-	var sawPlain bool
-	for len(updates) > 0 {
-		if s := <-updates; s != nil && s.Station == nil && s.Current.TemperatureC == 14.2 {
-			sawPlain = true
+	if !waitFor(func() bool {
+		for len(updates) > 0 {
+			if s := <-updates; s != nil && s.Station == nil && s.Current.TemperatureC == 14.2 {
+				return true
+			}
 		}
-	}
-	if !sawPlain {
+		return false
+	}, 2*time.Second) {
 		t.Errorf("no broadcast of the plain open-meteo snapshot after the reading went stale")
 	}
 }
@@ -605,6 +607,193 @@ func TestFetcherKeepsStationWhileReadingIsFresh(t *testing.T) {
 	time.Sleep(150 * time.Millisecond)
 	if s := f.Snapshot(); s.Station == nil {
 		t.Errorf("station dropped after a failed poll although the reading is younger than ecowittMaxAge")
+	}
+}
+
+// hangingGateway returns a body func for newGatewayFetcher. The first request
+// is answered with a valid reading. Every later request blocks until the
+// returned release func is called. Callers must register release with
+// t.Cleanup after creating the server, so it runs before the server closes.
+func hangingGateway(t *testing.T) (body func() string, release func()) {
+	t.Helper()
+	gate := make(chan struct{})
+	var once sync.Once
+	release = func() { once.Do(func() { close(gate) }) }
+	var calls atomic.Int32
+	body = func() string {
+		if calls.Add(1) > 1 {
+			<-gate
+		}
+		return ecowittSampleBody
+	}
+	return body, release
+}
+
+func TestSnapshotDropsStationOnceReadingIsOlderThanMaxAgeWithoutAnotherPoll(t *testing.T) {
+	body, release := hangingGateway(t)
+	f, _, ecowittURL, _ := newGatewayFetcher(t, body)
+	t.Cleanup(release)
+	shortenEcowittTimings(t, 20*time.Millisecond, 150*time.Millisecond)
+	w := types.Weather{Latitude: 43.65, Longitude: -79.38, Units: "metric", EcowittURL: ecowittURL}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	f.Start(ctx, w, time.Hour)
+	defer f.Stop()
+
+	if !waitFor(func() bool { s := f.Snapshot(); return s != nil && s.Station != nil }, 2*time.Second) {
+		t.Fatalf("timed out waiting for ecowitt overlay")
+	}
+	// The second gateway request hangs, so no poll completes from here on.
+	time.Sleep(250 * time.Millisecond)
+
+	snap := f.Snapshot()
+	if snap.Station != nil {
+		t.Errorf("Station = %+v, want nil once the reading is older than ecowittMaxAge", snap.Station)
+	}
+	if snap.Current.TemperatureC != 14.2 || snap.Current.Humidity != 60 {
+		t.Errorf("Current = %v C / %d%%, want the open-meteo values 14.2 C / 60%%", snap.Current.TemperatureC, snap.Current.Humidity)
+	}
+}
+
+func TestOnUpdateReceivesPlainSnapshotWhenReadingExpiresWithoutAnotherPoll(t *testing.T) {
+	body, release := hangingGateway(t)
+	f, _, ecowittURL, updates := newGatewayFetcher(t, body)
+	t.Cleanup(release)
+	shortenEcowittTimings(t, 20*time.Millisecond, 150*time.Millisecond)
+	w := types.Weather{Latitude: 43.65, Longitude: -79.38, Units: "metric", EcowittURL: ecowittURL}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	f.Start(ctx, w, time.Hour)
+	defer f.Stop()
+
+	if !waitFor(func() bool { s := f.Snapshot(); return s != nil && s.Station != nil }, 2*time.Second) {
+		t.Fatalf("timed out waiting for ecowitt overlay")
+	}
+	for len(updates) > 0 {
+		<-updates
+	}
+
+	select {
+	case s := <-updates:
+		if s.Station != nil || s.Current.TemperatureC != 14.2 {
+			t.Errorf("update = station %v, %v C; want the plain open-meteo snapshot (no station, 14.2 C)", s.Station, s.Current.TemperatureC)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatalf("no update arrived when the reading passed ecowittMaxAge")
+	}
+}
+
+func TestFetcherRestoresStationWhenHungGatewayAnswers(t *testing.T) {
+	body, release := hangingGateway(t)
+	f, _, ecowittURL, _ := newGatewayFetcher(t, body)
+	t.Cleanup(release)
+	shortenEcowittTimings(t, 20*time.Millisecond, 150*time.Millisecond)
+	w := types.Weather{Latitude: 43.65, Longitude: -79.38, Units: "metric", EcowittURL: ecowittURL}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	f.Start(ctx, w, time.Hour)
+	defer f.Stop()
+
+	if !waitFor(func() bool { s := f.Snapshot(); return s != nil && s.Station != nil }, 2*time.Second) {
+		t.Fatalf("timed out waiting for ecowitt overlay")
+	}
+	if !waitFor(func() bool { s := f.Snapshot(); return s != nil && s.Station == nil }, 2*time.Second) {
+		t.Fatalf("station was not dropped while the gateway hung")
+	}
+	release()
+	if !waitFor(func() bool { s := f.Snapshot(); return s != nil && s.Station != nil }, 2*time.Second) {
+		t.Fatalf("station did not come back after the gateway answered")
+	}
+}
+
+func TestNoUpdateArrivesAfterStop(t *testing.T) {
+	f, _, ecowittURL, updates := newGatewayFetcher(t, func() string { return ecowittSampleBody })
+	shortenEcowittTimings(t, time.Hour, 100*time.Millisecond)
+	w := types.Weather{Latitude: 43.65, Longitude: -79.38, Units: "metric", EcowittURL: ecowittURL}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	f.Start(ctx, w, time.Hour)
+
+	if !waitFor(func() bool { s := f.Snapshot(); return s != nil && s.Station != nil }, 2*time.Second) {
+		t.Fatalf("timed out waiting for ecowitt overlay")
+	}
+	f.Stop()
+	for len(updates) > 0 {
+		<-updates
+	}
+
+	select {
+	case s := <-updates:
+		t.Fatalf("update arrived after Stop: station %v", s.Station)
+	case <-time.After(300 * time.Millisecond):
+	}
+	if s := f.Snapshot(); s != nil {
+		t.Errorf("Snapshot() = %+v after Stop, want nil", s)
+	}
+}
+
+func TestUpdatesArriveInTheOrderTheSnapshotsWereMade(t *testing.T) {
+	var gateOnce sync.Once
+	gate := make(chan struct{})
+	openGate := func() { gateOnce.Do(func() { close(gate) }) }
+	var gatewayDone atomic.Bool
+	f, _, ecowittURL, _ := newGatewayFetcher(t, func() string {
+		<-gate
+		gatewayDone.Store(true)
+		return ecowittSampleBody
+	})
+	t.Cleanup(openGate)
+	shortenEcowittTimings(t, time.Hour, time.Hour)
+
+	// The first update (plain open-meteo) is held inside onUpdate until
+	// released; the second (with the station) is made meanwhile.
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	releaseFirst := func() { releaseOnce.Do(func() { close(release) }) }
+	entered := make(chan struct{}, 1)
+	var mu sync.Mutex
+	var order []bool // true when the update carried a station
+	var calls atomic.Int32
+	f.onUpdate = func(s *types.WeatherSnapshot) {
+		if calls.Add(1) == 1 {
+			entered <- struct{}{}
+			<-release
+		}
+		mu.Lock()
+		order = append(order, s.Station != nil)
+		mu.Unlock()
+	}
+	w := types.Weather{Latitude: 43.65, Longitude: -79.38, Units: "metric", EcowittURL: ecowittURL}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	f.Start(ctx, w, time.Hour)
+	defer f.Stop()
+	defer releaseFirst()
+
+	select {
+	case <-entered:
+	case <-time.After(2 * time.Second):
+		t.Fatalf("open-meteo update never reached onUpdate")
+	}
+	openGate()
+	if !waitFor(gatewayDone.Load, 2*time.Second) {
+		t.Fatalf("gateway was never polled")
+	}
+	time.Sleep(100 * time.Millisecond)
+	releaseFirst()
+
+	if !waitFor(func() bool { mu.Lock(); defer mu.Unlock(); return len(order) == 2 }, 2*time.Second) {
+		t.Fatalf("expected 2 updates, got %v", order)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if order[0] || !order[1] {
+		t.Errorf("updates completed with station flags %v, want [false true] (plain snapshot first, as it was made first)", order)
 	}
 }
 
