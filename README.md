@@ -99,7 +99,14 @@ private network.
   Home Assistant lights that light it and the room goes dark (the walls,
   floor and furniture dimmed with a cool night tint, Ziggy a little less,
   the window as it was) while they are all off, and Ziggy knows it is dark.
-  Now and then (about one turn in ten, never
+  He sets timers and short reminders ("set a pasta timer for 8 minutes",
+  "remind me in 20 minutes to take out the chicken", "remind me at 5 to call
+  Grandma"), up to 24 hours ahead and ten at a time, says how long is left and
+  cancels them. A countdown for each runs in the display's footer bar; when one
+  ends it pulses there as done until someone taps it (or for five minutes),
+  and the chosen Home Assistant voice device says so out loud ("Your pasta
+  timer is done.", "Reminder: take out the chicken."). See
+  [Timers](#timers). Now and then (about one turn in ten, never
   in quiet hours) Ziggy ends an answer with a dad joke from
   [icanhazdadjoke.com](https://icanhazdadjoke.com). Optionally, people can tap Ziggy to type a
   message instead of speaking. Ziggy can also search the web (OpenAI's hosted
@@ -269,7 +276,8 @@ Stored in `CONFIG_PATH` (default `/data/config.json` in Docker). Shape:
     "effort": "low",
     "textInputEnabled": false,
     "quietStart": "22:00",
-    "quietEnd": "07:00"
+    "quietEnd": "07:00",
+    "announceDevice": "assist_satellite.kitchen_voice"
   },
   "display": {
     "defaultView": "week",
@@ -314,7 +322,10 @@ the display. `roomLights` is the list of Home Assistant entity ids (lights or
 switches, e.g. `light.kitchen_ceiling`) whose state lights Ziggy's room: it is
 dark on the display while every one that reports a state is off, and lit when
 one is on, when none is chosen, when Home Assistant isn't connected or can't be
-reached, and when every one is `unavailable` or `unknown`. Credentials are **never** stored in the config — it is served to
+reached, and when every one is `unavailable` or `unknown`. `announceDevice` is
+the Home Assistant entity id of the voice device (an `assist_satellite`, e.g.
+`assist_satellite.kitchen_voice`) that says when a timer ends; empty means
+timers only show on the display. Credentials are **never** stored in the config — it is served to
 every browser without authentication. They live in `secrets.json` next to
 `config.json` — see [Assistant setup](#assistant-setup-ziggy).
 
@@ -383,6 +394,9 @@ assigns IDs, and triggers an immediate refresh.
 | PUT/DELETE | `/api/agent/auth/home-assistant` | Connect (`{"url": "...", "token": "..."}`, checked against Home Assistant first) or disconnect Home Assistant |
 | PUT/DELETE | `/api/agent/auth/reminders` | Connect (`{"url": "...", "token": "..."}`, checked against the Mac's Reminders service first) or disconnect Apple Reminders |
 | GET    | `/api/agent/home-assistant/lights` | The exposed lights and switches (`[{"entityId","name","area"}]`), for choosing which ones light Ziggy's room |
+| GET    | `/api/agent/home-assistant/satellites` | Every Home Assistant voice device (`[{"entityId","name"}]`, exposed to Assist or not), for choosing the one that announces timers. 409 when Home Assistant isn't connected, 502 when it fails |
+| GET    | `/api/timers`                 | Ziggy's timers, running and ended, with the server's time (`{"now", "timers": [{"id","label","message","due","created","ended"}]}`) |
+| DELETE | `/api/timers/{id}`            | Dismiss an ended timer (broadcast as a `timers` frame); 409 for a running one, 404 for an unknown id |
 | GET    | `/api/agent/reminders/lists`  | The connected Mac's Reminders lists (`[{"id","title"}]`), for choosing which ones Ziggy can use |
 | GET/POST   | `/api/agent/memories`     | List Ziggy's memories (`{"memories": [...]}`) or add one (`{"text": "..."}`) |
 | PUT/DELETE | `/api/agent/memories/{id}` | Edit (`{"text": "..."}`) or delete a memory |
@@ -437,7 +451,7 @@ variable sets returns `409`.
 ### WebSocket frames
 
 ```json
-{ "type": "snapshot", "config": {...}, "events": [...], "weather": {...}, "snowday": {...}, "tide": {...}, "baseball": {...}, "hockey": {...}, "pool": {...}, "hottub": {...}, "agent": {...} }
+{ "type": "snapshot", "config": {...}, "events": [...], "weather": {...}, "snowday": {...}, "tide": {...}, "baseball": {...}, "hockey": {...}, "pool": {...}, "hottub": {...}, "agent": {...}, "timers": {...} }
 { "type": "calendar", "events": [...] }
 { "type": "weather",  "weather": {...} }
 { "type": "snowday",  "snowday": {...} }
@@ -447,8 +461,13 @@ variable sets returns `409`.
 { "type": "pool",     "pool": {...} }
 { "type": "hottub",   "hottub": {...} }
 { "type": "agent",    "agent": {...} }
+{ "type": "timers",   "timers": { "now": "2026-12-01T17:00:00Z", "timers": [{ "id": "t1", "label": "pasta", "due": "2026-12-01T17:08:00Z", "created": "2026-12-01T17:00:00Z" }] } }
 { "type": "config",   "config": {...} }
 ```
+
+A `timers` frame always carries the whole list (an ended timer has `ended`)
+and the server's time, so a display whose clock differs from the server's
+still counts down correctly.
 
 When a widget is disabled via config save, the server broadcasts its frame type
 with a `null` payload so clients can drop any stale snapshot immediately.
@@ -545,6 +564,16 @@ key" or "Not connected").
       or every ticked light `unavailable`, it stays lit. The server keeps one
       read-only connection to Home Assistant open for this and reconnects by
       itself after a restart.
+   6. **Timers out loud (optional).** Under **Assistant → Voice device that
+      announces timers** (shown once Home Assistant is connected) choose the
+      voice device and press **Save**. Every voice device Home Assistant has
+      is listed; it doesn't need to be exposed to Assist. The device must
+      support Home Assistant's `assist_satellite.announce` action, which the
+      server calls with the same token. To check, run that action on the
+      device from **Developer tools → Actions** with a message. An
+      announcement cuts off a conversation that is going on at that moment
+      on the device. Without a device, timers still work and show on the
+      display; Ziggy says they won't be announced.
    **Shared lists (optional).** To let Ziggy read the grocery list (or any
    Apple Reminders list), add to it and check things off, run
    `reminders-bridge` on a Mac that stays on and is signed in to the iCloud
@@ -662,6 +691,26 @@ anyone who can talk to him can hear who he spoke with and roughly what about.
 The diary is
 stored in `diary.json` next to `config.json`, readable only by the server's
 user and never sent to the displays; back it up with `config.json`.
+
+**Timers.** <a id="timers"></a>Ziggy sets a timer for a number of seconds or
+until a local time, with an optional name ("pasta") and, for a reminder, what
+to remind you of. A timer must end between 5 seconds and 24 hours from now,
+and at most ten run at once; for anything later he points you to the calendar
+or a Reminders list. Each turn he is told the running timers and the time left,
+so "how long is left?" is answered at once; when several could match, he asks
+which. When a timer ends it stays on the display as done (pulsing) until
+someone taps it or five minutes pass; tapping a running timer does nothing. If
+a voice device is chosen (step 4.6 above) the server says, without asking the
+model, "Reminder: <message>.", "Your <name> timer is done." or "Your timer is
+done." on it, also in quiet hours. A busy device (one already announcing) or a
+failed call is tried again three times over about a minute, then given up and
+logged; announcements are made one after another, so two timers that end
+together are both said. Timers are saved in `timers.json` next to
+`config.json` and survive a restart. A timer is marked as ended in that file
+before it is announced, so it is never announced twice: if the server stops
+in between, that announcement is lost. A timer whose end passed while the
+server was down ends (and is announced) at startup when it is at most 15
+minutes late; an older one is removed without a word.
 
 Credentials are stored in `secrets.json` next to `config.json` (with Docker,
 `/data/secrets.json`), readable only by the server's user. Back it up along

@@ -6,8 +6,9 @@ Path: @/internal/homeassistant
 
 - Lets Ziggy see and control the household's Home Assistant devices over Home Assistant's WebSocket API (`/api/websocket`), with a long-lived access token.
 - Only entities exposed to Assist (and not hidden) are visible or controllable, so the household's Assist expose list decides what Ziggy can touch. Security devices are always look-only (see below).
-- `hatest` is an in-memory fake Home Assistant (handshake, `get_states`, `get_config`, the registries, `subscribe_entities` with `SetState` / `RemoveEntity` to push changes and `Drop` to cut connections, `call_service` limited to each domain's real services, optional delays and failures; it also counts connections, attempts, live subscriptions and commands received) used by this package's tests and by @/internal/agent/tools and @/internal/server.
+- `hatest` is an in-memory fake Home Assistant (handshake, `get_states`, `get_config`, the registries, `subscribe_entities` with `SetState` / `RemoveEntity` to push changes and `Drop` to cut connections, `call_service` limited to each domain's real services, optional delays and failures; it also counts connections, attempts, live subscriptions and commands received) used by this package's tests and by @/internal/agent/tools and @/internal/server. Its `assist_satellite.announce` behaves as a voice device: it lasts as long as `DelayServices` says, and another announcement to the same device meanwhile, or one of the next n after `BusySatellite(n)`, fails as `SatelliteBusyError` does (`home_assistant_error` with an empty message) and isn't recorded in `Calls`.
 - A `Watcher` keeps the state of the lights chosen for Ziggy's room current, so the display can follow the real kitchen lights.
+- `Announce` has the chosen voice device say when a timer ends, and `Satellites` lists the voice devices for admin (`announce.go`).
 
 ### How it fits into the larger codebase
 
@@ -16,6 +17,8 @@ Path: @/internal/homeassistant
  server.refreshAgent --> tools.Deps.Home = homeassistant.New(url, token)
  Ziggy: list_devices --> Client.Devices   control_device --> Client.Control --> call_service
  server.applyRoomLights --> Watcher.Start --subscribe_entities--> OnChange --> room frame to the displays
+ server timers announcer --> Client.Announce --call_service assist_satellite.announce--> voice device
+ admin voice device picker --GET /api/agent/home-assistant/satellites--> Client.Satellites --get_states-->
 ```
 
 - The URL and token live in @/internal/secrets (env `HOME_ASSISTANT_URL` / `HOME_ASSISTANT_TOKEN` override). The server checks them with `Check` before saving.
@@ -31,6 +34,16 @@ Path: @/internal/homeassistant
 - **`Watcher` (`watch.go`)** keeps the states of chosen entities current for @/internal/server's room lights, over ONE long-lived connection that only reads (the per-call `Client` methods stay as they are). `Start(ctx, client, ids)` (replacing any running watch; no ids means just stop) runs a goroutine that signs in, sends a single `subscribe_entities` command with `entity_ids`, then reads events until the connection fails, and `Stop` cancels it and waits for it. Home Assistant answers the subscription with a result, then one event whose `a` map adds every requested entity that exists (`{entity_id: {"s": state, "a": attributes, ...}}`), and afterwards events with `c` (changes: `{entity_id: {"+": {"s": new state}}}`, the state present only when it changed), `a` (an entity that appeared) and `r` (removed ids). `OnChange(states, connected)` gets the states of the watched entities that exist, by id, on the first event and whenever one changes (attribute-only changes are ignored), and `(nil, false)` when a working connection is lost; a connection that never worked reports nothing (except for a rejected token, below), and cancelling reports nothing. Between attempts it waits `RetryMin` (1 s), doubling to `RetryMax` (1 min) on each failure (unreachable host, dropped connection, failed subscribe) and starting again after a connection that worked. When Home Assistant rejects the token (`ErrBadToken`) the watcher does not retry: repeated failed logins can get the server's address banned by Home Assistant's IP ban option, which would break the assistant's other calls. It logs one line, reports `(nil, false)` (state unknown) and its goroutine ends; it makes no further attempt until `Start` is called again, and `Stop` and `Start` still work afterwards. A quiet connection is pinged every `PingEvery` (30 s, WebSocket ping frames) and dropped when a ping isn't answered in that time, so a half-open connection can't leave the last state standing. The only commands it sends are the subscription and pings, so it can't control anything.
 - `subscribe_entities` is the command Home Assistant's own frontend uses (the JavaScript library `home-assistant-js-websocket`'s `subscribeEntities`). It isn't in the public WebSocket API page (https://developers.home-assistant.io/docs/api/websocket), which documents `subscribe_events` and `subscribe_trigger`; its format here is taken from Home Assistant core's `websocket_api/commands.py` and `messages.py`. It was chosen because `subscribe_trigger` requires an admin user, and `subscribe_events` for `state_changed` would stream every entity in the house.
 - A `call_service` that outlives the deadline is reported as "didn't confirm … in time; it may still happen", not as a failure, so Ziggy doesn't retry a toggle.
+- **Announcements (`announce.go`)**: `Announce(ctx, entityID, message)` is a separate, narrow method; `Control` can't announce and still offers nothing for an `assist_satellite`. It refuses any id that isn't `assist_satellite.<something>` before connecting, then sends exactly one command:
+
+```json
+{"type": "call_service", "domain": "assist_satellite", "service": "announce",
+ "target": {"entity_id": "assist_satellite.kitchen_voice"},
+ "service_data": {"message": "Your pasta timer is done."}, "id": 1}
+```
+
+  `preannounce` is left to Home Assistant's default (true: a chime before the message). The fields come from Home Assistant core (`homeassistant/components/assist_satellite/services.yaml`, `services.py`, `entity.py`, read in the 2026.11.3 release): `message` (optional text), `media_id`, `preannounce`, `preannounce_media_id`, with at least one of message or media_id; the entity must support the `ANNOUNCE` feature (1). Home Assistant answers only once the device has finished saying it (`async_internal_announce` waits for `async_announce`; the websocket `call_service` is blocking), so the call has its own `announceTimeout` (30 s) instead of `callTimeout`, and running out of time is `ErrUnconfirmed` ("it may have been made"), which the caller must not retry. A device that is already announcing raises `SatelliteBusyError`, which the websocket API sends as an error with code `home_assistant_error` and an empty message; it comes back as an ordinary error ("Home Assistant refused (home_assistant_error)"), as does any other refusal, and `ErrBadToken` as usual. An announcement first cancels a voice conversation running on the device (`_cancel_running_pipeline`). An unavailable device is skipped by Home Assistant without an error, so the call succeeds and nothing is said.
+- `Satellites(ctx)` reads `get_states` only and lists every `assist_satellite.*` entity as `{entityId, name}` (friendly name, else the id), sorted by name, whether or not it is exposed to Assist (Home Assistant doesn't expose satellites by default). It doesn't check the `ANNOUNCE` feature.
 - Thermostat details include target, current, min and max temperature, the unit (from `get_config`) and the modes.
 
 ### Things to Know
@@ -39,5 +52,6 @@ Path: @/internal/homeassistant
 - Scenes and scripts exposed to Assist can be run, and either can unlock or open things the look-only rule protects. The household chose to allow scripts; keep any scene or script that touches locks, alarms or doors unexposed.
 - Entities outside the entity registry (no unique id) are never exposed to Ziggy. Exposure that Home Assistant hasn't stored yet for a brand-new entity also reads as not exposed until Assist has evaluated it.
 - The token has its user's permissions. A dedicated non-admin "Ziggy" user is recommended; the client never needs admin commands.
+- `Announce` was written from Home Assistant's source and tested against `hatest` only; it hasn't been tried on the household's voice device. What a real device does with the chime, a long message or an announcement during a conversation is not confirmed here.
 
 Created and maintained by Nori.
