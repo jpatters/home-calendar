@@ -299,16 +299,19 @@ func TestParseLiveData_MissingRainRateIsNotAReading(t *testing.T) {
 
 func TestParseLiveData_SolarOnlyUsedWhenInWattsPerSquareMetre(t *testing.T) {
 	cases := []struct {
-		name string
-		val  string
-		want float64
+		name     string
+		val      string
+		want     float64
+		hasSolar bool
 	}{
-		{"W/m2", "13.40 W/m2", 13.40},
-		{"lowercase w/m2", "13.40 w/m2", 13.40},
-		{"W/m squared sign", "13.40 W/m²", 13.40},
-		{"klux", "1.34 klux", 0},
-		{"foot-candles", "124.5 fc", 0},
-		{"no unit", "13.40", 0},
+		{"W/m2", "13.40 W/m2", 13.40, true},
+		{"lowercase w/m2", "13.40 w/m2", 13.40, true},
+		{"W/m squared sign", "13.40 W/m²", 13.40, true},
+		{"zero at night", "0.0 W/m2", 0, true},
+		{"klux", "1.34 klux", 0, false},
+		{"foot-candles", "124.5 fc", 0, false},
+		{"no unit", "13.40", 0, false},
+		{"offline", "--", 0, false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -318,6 +321,19 @@ func TestParseLiveData_SolarOnlyUsedWhenInWattsPerSquareMetre(t *testing.T) {
 				t.Fatalf("parse: %v", err)
 			}
 			approxEqual(t, "SolarWM2", r.SolarWM2, c.want, 0.0001)
+			if r.HasSolar != c.hasSolar {
+				t.Errorf("HasSolar = %v, want %v", r.HasSolar, c.hasSolar)
+			}
 		})
+	}
+}
+
+func TestParseLiveData_NoSolarEntryIsNotAReading(t *testing.T) {
+	r, err := parseEcowittLiveData([]byte(`{"common_list": [{"id": "0x02", "val": "6.3", "unit": "C"}]}`))
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if r.HasSolar {
+		t.Errorf("HasSolar = true without a solar entry, want false")
 	}
 }

@@ -638,6 +638,42 @@ func TestFetcherStationReportsRainRateReading(t *testing.T) {
 	}
 }
 
+func TestFetcherStationReportsSolarReading(t *testing.T) {
+	cases := []struct {
+		name     string
+		solar    string
+		hasSolar bool
+	}{
+		{"watts per square metre", `{"id": "0x15", "val": "0.0 W/m2"}`, true},
+		{"klux", `{"id": "0x15", "val": "1.34 klux"}`, false},
+		{"missing", ``, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			items := `{"id": "0x02", "val": "6.3", "unit": "C"}`
+			if c.solar != "" {
+				items += ", " + c.solar
+			}
+			body := `{"common_list": [` + items + `]}`
+			f, _, ecowittURL, _ := newGatewayFetcher(t, func() string { return body })
+			shortenEcowittTimings(t, 20*time.Millisecond, time.Hour)
+			w := types.Weather{Latitude: 43.65, Longitude: -79.38, Units: "metric", EcowittURL: ecowittURL}
+
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			f.Start(ctx, w, time.Hour)
+			defer f.Stop()
+
+			if !waitFor(func() bool { s := f.Snapshot(); return s != nil && s.Station != nil }, 2*time.Second) {
+				t.Fatalf("timed out waiting for ecowitt overlay")
+			}
+			if got := f.Snapshot().Station.HasSolar; got != c.hasSolar {
+				t.Errorf("Station.HasSolar = %v, want %v", got, c.hasSolar)
+			}
+		})
+	}
+}
+
 func TestFetcherIgnoresOversizedGatewayResponse(t *testing.T) {
 	// A valid reading that sits behind more than 1 MB of other data.
 	padded := `{"padding": "` + strings.Repeat("a", 2<<20) + `", ` + strings.TrimPrefix(ecowittSampleBody, "{")

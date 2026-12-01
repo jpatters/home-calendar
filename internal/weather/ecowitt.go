@@ -36,6 +36,7 @@ type EcowittReading struct {
 	IndoorTempC    float64
 	IndoorHumidity int
 	PressureHPa    float64
+	HasSolar       bool
 	SolarWM2       float64
 }
 
@@ -96,6 +97,7 @@ func parseEcowittLiveData(body []byte) (EcowittReading, error) {
 		case "0x15":
 			if n, ok := parseSolarWM2(item.Val, item.Unit); ok {
 				r.SolarWM2 = n
+				r.HasSolar = true
 			}
 		}
 	}
@@ -290,6 +292,7 @@ func mergeEcowitt(s *types.WeatherSnapshot, r EcowittReading, updatedAt time.Tim
 		IndoorHumidity: r.IndoorHumidity,
 		PressureHPa:    r.PressureHPa,
 		WindDirection:  r.WindDirection,
+		HasSolar:       r.HasSolar,
 		SolarWM2:       r.SolarWM2,
 	}
 	if imperial {

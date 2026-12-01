@@ -77,10 +77,12 @@ function StationPage({ station, units }: { station: WeatherStation; units: strin
               <dt>Wind direction</dt>
               <dd>{station.windDirection}° {compassFromDegrees(station.windDirection)}</dd>
             </div>
-            <div>
-              <dt>Solar</dt>
-              <dd>{fmt(station.solarWM2)} W/m²</dd>
-            </div>
+            {station.hasSolar && (
+              <div>
+                <dt>Solar</dt>
+                <dd>{fmt(station.solarWM2)} W/m²</dd>
+              </div>
+            )}
             {station.hasRain && (
               <>
                 <div>
@@ -156,10 +158,12 @@ export default function WeatherModal({ weather, config, onClose }: Props) {
   // live readings; the daily forecast follows.
   const stationOffset = station ? 1 : 0;
   const totalPages = days.length + stationOffset;
-  const [index, setIndex] = useState(0);
+  const [requestedIndex, setIndex] = useState(0);
 
   const last = Math.max(0, totalPages - 1);
-  const go = (delta: number) => setIndex((i) => Math.min(last, Math.max(0, i + delta)));
+  // The station can disappear while its page, or a page after it, is open.
+  const index = Math.min(requestedIndex, last);
+  const go = (delta: number) => setIndex(Math.min(last, Math.max(0, index + delta)));
   const swipe = useSwipe({ onNext: () => go(1), onPrev: () => go(-1) });
 
   const isStationPage = station != null && index === 0;

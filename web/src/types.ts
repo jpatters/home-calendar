@@ -220,6 +220,7 @@ export interface WeatherStation {
   pressureHPa: number;
   windGust: number;
   windDirection: number;
+  hasSolar: boolean;
   solarWM2: number;
   hasRain: boolean;
   rainRate: number;

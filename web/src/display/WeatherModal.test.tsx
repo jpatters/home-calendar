@@ -25,6 +25,7 @@ function stationFixture() {
     pressureHPa: 1014.0,
     windGust: 4.1,
     windDirection: 207,
+    hasSolar: true,
     solarWM2: 120.0,
     hasRain: true,
     rainRate: 0.4,
@@ -208,6 +209,21 @@ describe("WeatherModal", () => {
     expect(body).toMatch(/150\.0\s*mm/); // rain yearly
   });
 
+  test("a solar reading of 0 is shown", () => {
+    const station = { ...stationFixture(), solarWM2: 0 };
+    render(<WeatherModal weather={{ ...buildSevenDaySnapshot(), station }} config={metricConfig} onClose={() => {}} />);
+    expect(screen.getByText("Solar")).toBeTruthy();
+    expect(document.body.textContent ?? "").toMatch(/0\.0\s*W\/m²/);
+  });
+
+  test("Live Station page shows no solar row when the station has no solar reading", () => {
+    const station = { ...stationFixture(), hasSolar: false, solarWM2: 0 };
+    render(<WeatherModal weather={{ ...buildSevenDaySnapshot(), station }} config={metricConfig} onClose={() => {}} />);
+    expect(screen.getByText("Wind gust")).toBeTruthy();
+    expect(screen.queryByText("Solar")).toBeNull();
+    expect(document.body.textContent ?? "").not.toMatch(/W\/m²/);
+  });
+
   test("a rain rate of 0 is shown as a reading", () => {
     const station = { ...stationFixture(), rainRate: 0, rainDaily: 0 };
     render(<WeatherModal weather={{ ...buildSevenDaySnapshot(), station }} config={metricConfig} onClose={() => {}} />);
@@ -220,6 +236,33 @@ describe("WeatherModal", () => {
     render(<WeatherModal weather={{ ...buildSevenDaySnapshot(), station }} config={metricConfig} onClose={() => {}} />);
     expect(screen.getByText("Wind gust")).toBeTruthy();
     expect(screen.queryAllByText(/^rain/i)).toHaveLength(0);
+  });
+
+  test("falls back to today when the station goes away while its page is open", () => {
+    const withStation = { ...buildSevenDaySnapshot(), station: stationFixture() };
+    const { rerender } = render(<WeatherModal weather={withStation} config={metricConfig} onClose={() => {}} />);
+    expect(screen.getByRole("heading", { name: /live station/i })).toBeTruthy();
+
+    rerender(<WeatherModal weather={buildSevenDaySnapshot()} config={metricConfig} onClose={() => {}} />);
+
+    expect(screen.getByRole("heading", { name: /today/i })).toBeTruthy();
+    expect(screen.getByText("18 °C")).toBeTruthy();
+    expect(screen.queryByText(/no forecast available/i)).toBeNull();
+  });
+
+  test("shows the last forecast page when the station goes away while the last page is open", () => {
+    const withStation = { ...buildSevenDaySnapshot(), station: stationFixture() };
+    const { rerender } = render(<WeatherModal weather={withStation} config={metricConfig} onClose={() => {}} />);
+    const next = screen.getByRole("button", { name: /next day/i });
+    // Station page plus seven forecast days: seven clicks reach the last page.
+    for (let i = 0; i < 7; i++) fireEvent.click(next);
+    expect(screen.getByText("24 °C")).toBeTruthy();
+
+    rerender(<WeatherModal weather={buildSevenDaySnapshot()} config={metricConfig} onClose={() => {}} />);
+
+    expect(screen.getByText("24 °C")).toBeTruthy();
+    expect(screen.queryByText(/no forecast available/i)).toBeNull();
+    expect((screen.getByRole("button", { name: /next day/i }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   test("header shows Today / Tomorrow / weekday labels", () => {
