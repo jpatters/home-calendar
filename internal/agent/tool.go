@@ -53,7 +53,7 @@ func (r *Registry) params() []responses.ToolUnionParam {
 	}
 	return []responses.ToolUnionParam{{OfNamespace: &responses.NamespaceToolParam{
 		Name:        toolNamespace,
-		Description: "Tools for the family's wall calendar: calendars, scores, weather, hot tub and pool, memories, the home's devices, shared lists and the wall display's screen.",
+		Description: "Tools for the family's wall calendar: calendars, scores, weather, tides, hot tub and pool, memories, the home's devices, shared lists and the wall display's screen.",
 		Tools:       fns,
 	}}}
 }

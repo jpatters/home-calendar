@@ -1,0 +1,19 @@
+# A person can have this many questions without an answer at one time.
+max_open_questions: 2
+
+# After this time an open question is reported as overdue.
+answer_timeout_hours: 24
+
+# The repository where GitHub questions are posted.
+github:
+  repo: jpatters/home-calendar
+
+people:
+  - name: Jordan Patterson
+    role: Owner
+    domains: [product, assistant, home-automation]
+    paths: ["**"]
+    # In order of preference. The first channel that works is used.
+    channels:
+      - type: github
+        handle: jpatters

@@ -69,6 +69,7 @@ func (s *Server) refreshAgent() {
 		Hockey:   s.hockey,
 		Baseball: s.baseball,
 		Weather:  s.weather,
+		Tide:     s.tide,
 		HotTub:   s.hottub,
 		Pool:     s.pool,
 		Memories: s.memories,
