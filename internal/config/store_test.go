@@ -513,6 +513,26 @@ func TestAgentRoomLightsAreAnEmptyListUntilChosen(t *testing.T) {
 	}
 }
 
+func TestAgentAnnounceDeviceIsTrimmedAndEmptyUntilChosen(t *testing.T) {
+	s := openSeeded(t, `{"agent":{"enabled":true}}`)
+	raw, err := json.Marshal(s.Get().Agent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"announceDevice":""`) {
+		t.Fatalf("agent = %s, want announceDevice to be empty", raw)
+	}
+	in := s.Get()
+	in.Agent.AnnounceDevice = "  assist_satellite.kitchen \n"
+	saved, err := s.Replace(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := saved.Agent.AnnounceDevice; got != "assist_satellite.kitchen" {
+		t.Fatalf("announceDevice = %q, want it trimmed", got)
+	}
+}
+
 func TestAgentRoomLightsKeepTheChosenLightsOnce(t *testing.T) {
 	s := openSeeded(t, `{}`)
 	in := s.Get()

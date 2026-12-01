@@ -231,6 +231,7 @@ func normalizeAgent(cur, def types.Agent) types.Agent {
 	cur.VoiceDelayMs = min(max(cur.VoiceDelayMs, 0), maxVoiceDelayMs)
 	cur.ReminderLists = uniqueIDs(cur.ReminderLists)
 	cur.RoomLights = uniqueIDs(cur.RoomLights)
+	cur.AnnounceDevice = strings.TrimSpace(cur.AnnounceDevice)
 	return cur
 }
 

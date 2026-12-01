@@ -1,0 +1,88 @@
+package homeassistant
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+)
+
+// announceTimeout bounds one announcement. Home Assistant answers
+// assist_satellite.announce only once the voice device has finished saying
+// it, so this is longer than callTimeout.
+const announceTimeout = 30 * time.Second
+
+// satelliteDomain is the Home Assistant domain of voice devices.
+const satelliteDomain = "assist_satellite"
+
+// ErrUnconfirmed means Home Assistant took the announcement but didn't say
+// in time whether it was made; it may well have been heard.
+var ErrUnconfirmed = errors.New("Home Assistant didn't confirm the announcement in time; it may have been made")
+
+// Satellite is a voice device (an assist_satellite entity).
+type Satellite struct {
+	EntityID string `json:"entityId"`
+	Name     string `json:"name"`
+}
+
+// Announce has the voice device entityID say message, with Home Assistant's
+// assist_satellite.announce. It calls nothing else, and refuses any entity
+// that isn't an assist_satellite without contacting Home Assistant. A busy
+// device (one that is already announcing) is an error like any refusal.
+func (c *Client) Announce(ctx context.Context, entityID, message string) error {
+	domain, object, _ := strings.Cut(entityID, ".")
+	if domain != satelliteDomain || object == "" {
+		return fmt.Errorf("%q isn't a voice device (an %s entity), so I can't announce on it", entityID, satelliteDomain)
+	}
+	ctx, cancel := context.WithTimeout(ctx, announceTimeout)
+	defer cancel()
+	conn, err := c.connect(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.close()
+	err = conn.command(ctx, map[string]any{
+		"type":         "call_service",
+		"domain":       satelliteDomain,
+		"service":      "announce",
+		"target":       map[string]any{"entity_id": entityID},
+		"service_data": map[string]any{"message": message},
+	}, nil)
+	if errors.Is(err, errTimeout) {
+		return ErrUnconfirmed
+	}
+	return err
+}
+
+// Satellites lists every voice device, by name, whether or not it is exposed
+// to Assist (Home Assistant doesn't expose satellites by default).
+func (c *Client) Satellites(ctx context.Context) ([]Satellite, error) {
+	ctx, cancel := context.WithTimeout(ctx, callTimeout)
+	defer cancel()
+	conn, err := c.connect(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer conn.close()
+	var states []state
+	if err := conn.command(ctx, map[string]any{"type": "get_states"}, &states); err != nil {
+		return nil, err
+	}
+	out := []Satellite{}
+	for _, s := range states {
+		if s.domain() != satelliteDomain {
+			continue
+		}
+		name := s.attr("friendly_name")
+		if name == "" {
+			name = s.EntityID
+		}
+		out = append(out, Satellite{EntityID: s.EntityID, Name: name})
+	}
+	slices.SortFunc(out, func(a, b Satellite) int {
+		return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+	})
+	return out, nil
+}

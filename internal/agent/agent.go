@@ -118,6 +118,9 @@ type Options struct {
 	// RoomDark, when set, reports whether Ziggy's room is dark because the
 	// kitchen lights are off. It is read every turn.
 	RoomDark func() bool
+	// Timers, when set, returns the timers, running and ended; the running
+	// ones are told every turn.
+	Timers func() []types.Timer
 	// OnState receives the agent's state as each turn progresses.
 	OnState func(*types.AgentSnapshot)
 	// Joke, when set, returns a dad joke to tell this turn, or "" for none.
@@ -362,6 +365,9 @@ const screenGuidance = "\nYou can put things on the wall display's screen with s
 // anything this turn, so whoever asked knows Ziggy is on it.
 const searchAck = "One moment, I'll look that up."
 
+// timersGuidance is added to the instructions when the timer tools are there.
+const timersGuidance = "\nYou can set, check and cancel timers and short reminders with set_timer, list_timers and cancel_timer. When you set one, confirm in a few words what you set, like \"Pasta timer set for 8 minutes.\" The timers that are running are in each turn, with the time left. When several timers could be the one someone means, ask which."
+
 // listsGuidance is added to the instructions when the list tools are there.
 const listsGuidance = "\nThe household's shared Apple Reminders lists, like the grocery list, come from get_lists. Add to them with add_to_list and check things off with check_off, then say exactly what changed and anything that couldn't be done, like \"I added bread; milk was already on the list.\""
 
@@ -577,11 +583,67 @@ func (a *Agent) situation(now time.Time, cfg types.Config, speaker *Speaker) str
 	if a.opts.RoomDark != nil && a.opts.RoomDark() {
 		b.WriteString(" The kitchen lights are off, so your room is dark.")
 	}
+	if a.opts.Timers != nil {
+		b.WriteString(describeTimers(now, a.opts.Timers()))
+	}
 	if speaker != nil {
 		b.WriteString(" ")
 		b.WriteString(speaker.describe())
 	}
 	return b.String()
+}
+
+// describeTimers lists the timers still running at now, with what each is,
+// the time left, when it ends (in now's zone) and its id; it is "" when none
+// is running.
+func describeTimers(now time.Time, list []types.Timer) string {
+	var parts []string
+	for _, t := range list {
+		if !t.Ended.IsZero() || !t.Due.After(now) {
+			continue
+		}
+		what := "a timer"
+		switch {
+		case t.Message != "":
+			what = fmt.Sprintf("the reminder %q", t.Message)
+		case t.Label != "":
+			what = "the " + t.Label + " timer"
+		}
+		due := t.Due.In(now.Location())
+		when := "at " + due.Format("15:04")
+		if y, m, d := now.Date(); due.Day() != d || due.Month() != m || due.Year() != y {
+			when = "tomorrow " + when
+		}
+		parts = append(parts, fmt.Sprintf("%s, %s left, ending %s (id %s)", what, timeLeft(t.Due.Sub(now)), when, t.ID))
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return " Timers running: " + strings.Join(parts, "; ") + "."
+}
+
+// timeLeft words a time left as it would be said: hours and minutes, or
+// minutes and seconds, or seconds, rounded up to the second.
+func timeLeft(d time.Duration) string {
+	secs := int((d + time.Second - 1) / time.Second)
+	h, m, s := secs/3600, secs%3600/60, secs%60
+	unit := func(n int, name string) string {
+		if n == 1 {
+			return "1 " + name
+		}
+		return fmt.Sprintf("%d %ss", n, name)
+	}
+	switch {
+	case h > 0 && m > 0:
+		return unit(h, "hour") + " and " + unit(m, "minute")
+	case h > 0:
+		return unit(h, "hour")
+	case m > 0 && s > 0:
+		return unit(m, "minute") + " and " + unit(s, "second")
+	case m > 0:
+		return unit(m, "minute")
+	}
+	return unit(s, "second")
 }
 
 // wearing says what Ziggy is drawn wearing at now; a jersey comes with the
@@ -720,6 +782,9 @@ func (a *Agent) instructions(cfg types.Config, caps Capabilities) string {
 	}
 	if caps.Tools.has("get_diary") {
 		b.WriteString(diaryGuidance)
+	}
+	if caps.Tools.has("set_timer") {
+		b.WriteString(timersGuidance)
 	}
 	if a.opts.Memories != nil {
 		writeMemories(&b, a.opts.Memories.List())
