@@ -9,9 +9,10 @@ import (
 	"time"
 )
 
-// announceTimeout bounds one announcement. Home Assistant answers
-// assist_satellite.announce only once the voice device has finished saying
-// it, so this is longer than callTimeout.
+// announceTimeout bounds the wait for an announcement's answer. Home
+// Assistant answers assist_satellite.announce only once the voice device has
+// finished saying it, so this is longer than callTimeout, which still bounds
+// connecting and signing in.
 const announceTimeout = 30 * time.Second
 
 // satelliteDomain is the Home Assistant domain of voice devices.
@@ -42,13 +43,15 @@ func (c *Client) Announce(ctx context.Context, entityID, message string) error {
 	if domain != satelliteDomain || object == "" {
 		return fmt.Errorf("%q isn't a voice device (an %s entity), so I can't announce on it", entityID, satelliteDomain)
 	}
-	ctx, cancel := context.WithTimeout(ctx, announceTimeout)
-	defer cancel()
-	conn, err := c.connect(ctx)
+	connectCtx, cancelConnect := context.WithTimeout(ctx, callTimeout)
+	conn, err := c.connect(connectCtx)
+	cancelConnect()
 	if err != nil {
 		return err
 	}
 	defer conn.close()
+	ctx, cancel := context.WithTimeout(ctx, announceTimeout)
+	defer cancel()
 	err = conn.command(ctx, map[string]any{
 		"type":         "call_service",
 		"domain":       satelliteDomain,

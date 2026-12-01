@@ -3,8 +3,10 @@ package homeassistant_test
 import (
 	"context"
 	"errors"
+	"net"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -139,6 +141,56 @@ func TestAnAnnouncementThatCantReachHomeAssistantIsAnOrdinaryFailure(t *testing.
 
 	if err == nil || errors.Is(err, homeassistant.ErrUnconfirmed) || errors.Is(err, homeassistant.ErrBadToken) {
 		t.Errorf("err = %v, want a failure to connect", err)
+	}
+}
+
+// silentHost takes connections and never answers, as a hung Home Assistant
+// or a host that black-holes traffic does.
+func silentHost(t *testing.T) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	var held []net.Conn
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			mu.Lock()
+			held = append(held, c)
+			mu.Unlock()
+		}
+	}()
+	t.Cleanup(func() {
+		ln.Close()
+		mu.Lock()
+		defer mu.Unlock()
+		for _, c := range held {
+			c.Close()
+		}
+	})
+	return "http://" + ln.Addr().String()
+}
+
+// Connecting and signing in have the client's usual short limit; only the
+// wait for the device to finish speaking has the long one.
+func TestAnAnnouncementGivesUpOnAHomeAssistantThatDoesntAnswerAsSoonAsAnyCall(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	start := time.Now()
+
+	err := homeassistant.New(silentHost(t), hatest.Token).Announce(ctx, "assist_satellite.kitchen_voice", "Hi.")
+
+	took := time.Since(start)
+	if err == nil || errors.Is(err, homeassistant.ErrUnconfirmed) {
+		t.Errorf("err = %v, want a failure to connect", err)
+	}
+	if took > 12*time.Second {
+		t.Errorf("Announce gave up after %v, want the 8 s limit of the client's other calls", took)
 	}
 }
 
