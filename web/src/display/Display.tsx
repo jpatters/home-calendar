@@ -24,6 +24,7 @@ import PoolModal from "./PoolModal";
 import HotTubWidget from "./HotTubWidget";
 import HotTubModal from "./HotTubModal";
 import AgentPanel from "./agent/AgentPanel";
+import { followedGames } from "./agent/scene";
 import { converse } from "./agent/agentApi";
 import EventModal from "./EventModal";
 import DayModal from "./DayModal";
@@ -125,6 +126,7 @@ const PANELS: Record<WidgetId, React.FunctionComponent<IDockviewPanelProps>> = {
       agent={live.agent}
       weather={live.weather}
       invented={live.hobbies}
+      teamGames={live.config ? followedGames(live.hockey, live.baseball, live.config) : undefined}
       settings={live.config?.agent ?? DEFAULT_AGENT_SETTINGS}
       onSend={sendToAgent}
     />

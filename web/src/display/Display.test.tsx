@@ -3,7 +3,8 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import Display from "./Display";
 import { buildConfig, buildLive } from "./displayFixtures";
 import { sceneFor } from "./agent/scene";
-import type { InventedHobby } from "../types";
+import { jerseyColours } from "./agent/sprites/jerseys";
+import type { HockeySnapshot, InventedHobby } from "../types";
 
 vi.mock("./CalendarView", () => ({
   default: () => <div data-testid="calendar-view" />,
@@ -198,5 +199,49 @@ describe("Display assistant", () => {
     render(<Display live={{ ...buildLive(buildConfig({ agentEnabled: true })), hobbies: [juggling] }} />);
 
     expect(screen.getByRole("img", { name: "Assistant is juggling three beanbags" })).toBeTruthy();
+  });
+
+  describe("team jersey", () => {
+    const leafsWonYesterday: HockeySnapshot = {
+      updatedAt: "2026-07-15T12:00:00Z",
+      teamAbbr: "TOR",
+      teamName: "Toronto Maple Leafs",
+      liveGame: null,
+      nextGame: null,
+      latestGame: {
+        gameTime: new Date(2026, 6, 14, 19, 0).toISOString(),
+        opponent: "Boston Bruins",
+        opponentAbbr: "BOS",
+        homeAway: "home",
+        status: "OFF",
+        isFinal: true,
+        teamScore: 4,
+        opponentScore: 2,
+        gameType: 2,
+      },
+    };
+    const fills = () =>
+      Array.from(screen.getByRole("region", { name: "Assistant" }).querySelectorAll("rect")).map((r) =>
+        r.getAttribute("fill"),
+      );
+    const liveWith = (hockeyEnabled: boolean) => {
+      const config = buildConfig({ agentEnabled: true, hockeyEnabled });
+      config.hockey = { ...config.hockey, teamAbbr: "TOR", teamName: "Toronto Maple Leafs" };
+      return { ...buildLive(config), hockey: leafsWonYesterday };
+    };
+
+    test("Ziggy wears the jersey of a followed team that won yesterday", () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date(2026, 6, 15, 12, 0));
+      render(<Display live={liveWith(true)} />);
+      expect(fills()).toContain(jerseyColours("hockey", "TOR").body);
+    });
+
+    test("Ziggy ignores a team whose widget is disabled", () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date(2026, 6, 15, 12, 0));
+      render(<Display live={liveWith(false)} />);
+      expect(fills()).not.toContain(jerseyColours("hockey", "TOR").body);
+    });
   });
 });
