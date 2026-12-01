@@ -18,8 +18,8 @@ export const LOOKOUT_X = 17;
 export const HOBBY_X = { read: 40, game: 56, paint: 15, music: 28, cheer: BEDSIDE_X } as const;
 /** Where Ziggy does a hobby he invented, by the spot it asks for. */
 export const INVENTED_X = { rug: 48, window: 15, middle: 30 } as const;
-/** Where Biscuit's cage stands on the shelf. */
-export const CAGE = { x: 80, y: 12, w: 22, h: 14 } as const;
+/** Where Biscuit's cage stands on the shelf, outline included. */
+export const CAGE = { x: 79, y: 12, w: 24, h: 16 } as const;
 /** Top-left of Ziggy's head on the pillow when asleep. */
 export const SLEEP_X = 82;
 export const SLEEP_Y = 31;

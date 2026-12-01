@@ -140,4 +140,15 @@ describe("roomRects Biscuit", () => {
       }
     }
   });
+
+  test("the cage box is the box around the drawn cage", () => {
+    const inShelfArea = lit({ biscuit: "nap" }).filter(
+      (r) => r.x >= 78 && r.x + r.w <= 104 && r.y >= 8 && r.y + r.h <= 28 && r.fill !== "#7a4a2a",
+    );
+    const left = Math.min(...inShelfArea.map((r) => r.x));
+    const top = Math.min(...inShelfArea.map((r) => r.y));
+    const right = Math.max(...inShelfArea.map((r) => r.x + r.w));
+    const bottom = Math.max(...inShelfArea.map((r) => r.y + r.h));
+    expect(CAGE).toEqual({ x: left, y: top, w: right - left, h: bottom - top });
+  });
 });
