@@ -88,6 +88,15 @@ type Agent struct {
 	// ReminderLists are the ids of the Apple Reminders lists Ziggy may read
 	// and change.
 	ReminderLists []string `json:"reminderLists"`
+	// RoomLights are the Home Assistant entity ids of the lights (or switches)
+	// whose state lights or darkens Ziggy's room on the display.
+	RoomLights []string `json:"roomLights"`
+}
+
+// Room is the state of Ziggy's room as the display draws it. Dark is true
+// when the room's lights are known to be off.
+type Room struct {
+	Dark bool `json:"dark"`
 }
 
 // InventedHobby is a hobby Ziggy made up and drew himself. Doing completes

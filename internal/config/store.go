@@ -229,14 +229,20 @@ func normalizeAgent(cur, def types.Agent) types.Agent {
 		cur.QuietEnd = def.QuietEnd
 	}
 	cur.VoiceDelayMs = min(max(cur.VoiceDelayMs, 0), maxVoiceDelayMs)
-	lists := []string{}
-	for _, id := range cur.ReminderLists {
-		if id = strings.TrimSpace(id); id != "" && !slices.Contains(lists, id) {
-			lists = append(lists, id)
+	cur.ReminderLists = uniqueIDs(cur.ReminderLists)
+	cur.RoomLights = uniqueIDs(cur.RoomLights)
+	return cur
+}
+
+// uniqueIDs trims ids, drops blanks and repeats and never returns nil.
+func uniqueIDs(ids []string) []string {
+	out := []string{}
+	for _, id := range ids {
+		if id = strings.TrimSpace(id); id != "" && !slices.Contains(out, id) {
+			out = append(out, id)
 		}
 	}
-	cur.ReminderLists = lists
-	return cur
+	return out
 }
 
 const maxVoiceDelayMs = 10000
