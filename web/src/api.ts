@@ -11,6 +11,7 @@ import type {
   PoolSnapshot,
   ReminderList,
   RoomLight,
+  Satellite,
   TideStation,
   Voice,
 } from "./types";
@@ -75,6 +76,11 @@ export async function refreshHotTub(): Promise<void> {
 export async function closeScreen(): Promise<void> {
   const res = await fetch("/api/screen", { method: "DELETE" });
   if (!res.ok) throw new Error(`DELETE /api/screen ${res.status}`);
+}
+
+export async function dismissTimer(id: string): Promise<void> {
+  const res = await fetch(`/api/timers/${encodeURIComponent(id)}`, { method: "DELETE" });
+  if (!res.ok) throw new Error(`DELETE /api/timers/${id} ${res.status}`);
 }
 
 export function screenImageUrl(url: string): string {
@@ -210,6 +216,10 @@ export function getReminderLists(): Promise<ReminderList[]> {
 
 export function getRoomLights(): Promise<RoomLight[]> {
   return agentRequest("GET", "/home-assistant/lights");
+}
+
+export function getSatellites(): Promise<Satellite[]> {
+  return agentRequest("GET", "/home-assistant/satellites");
 }
 
 export async function geocode(query: string, signal?: AbortSignal): Promise<GeoResult[]> {

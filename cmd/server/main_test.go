@@ -143,6 +143,32 @@ func TestStartupFailsOnACorruptDiaryFile(t *testing.T) {
 	}
 }
 
+func TestStartupOpensTheTimersBesideTheConfig(t *testing.T) {
+	dir := t.TempDir()
+
+	st, err := openStores(filepath.Join(dir, "config.json"))
+	if err != nil {
+		t.Fatalf("openStores: %v", err)
+	}
+	if _, err := st.timers.Add("pasta", "", time.Now().Add(time.Minute), time.Now()); err != nil {
+		t.Fatalf("Add: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "timers.json")); err != nil {
+		t.Errorf("timers.json not saved beside config.json: %v", err)
+	}
+}
+
+func TestStartupFailsOnACorruptTimersFile(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "timers.json"), []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := openStores(filepath.Join(dir, "config.json")); err == nil {
+		t.Errorf("openStores err = nil, want startup to stop on a corrupt timers file")
+	}
+}
+
 func TestStartupFailsOnACorruptHobbiesFile(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "")
 	t.Setenv("GOOGLE_SERVICE_ACCOUNT_JSON", "")

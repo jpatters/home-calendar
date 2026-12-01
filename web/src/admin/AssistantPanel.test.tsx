@@ -18,6 +18,7 @@ function agentConfig(overrides: Partial<Agent> = {}): Agent {
     voiceDelayMs: 0,
     reminderLists: [],
     roomLights: [],
+    announceDevice: "",
     ...overrides,
   };
 }
@@ -100,6 +101,11 @@ function defaultRoutes(): Record<string, Handler> {
         { entityId: "light.kitchen", name: "Kitchen Ceiling", area: "Kitchen" },
         { entityId: "light.island", name: "Island Pendants", area: "Kitchen" },
         { entityId: "switch.under_cabinet", name: "Under Cabinet", area: "" },
+      ]),
+    "GET /api/agent/home-assistant/satellites": () =>
+      json([
+        { entityId: "assist_satellite.den", name: "Den" },
+        { entityId: "assist_satellite.kitchen_voice", name: "Kitchen Voice" },
       ]),
     "PUT /api/config": (init) => new Response(String(init?.body), { status: 200 }),
   };
@@ -662,6 +668,86 @@ describe("AssistantPanel connection", () => {
       await release();
       expect(await lights.findByLabelText("Kitchen Ceiling (Kitchen)")).toBeTruthy();
       expect(lights.queryByText("Loading lights…")).toBeNull();
+    });
+  });
+
+  describe("Voice device that announces timers", () => {
+    const LEGEND = "Voice device that announces timers";
+    const homeAssistant = { set: true, url: "http://ha.local:8123" };
+
+    function picker(fieldset: ReturnType<typeof group>) {
+      return fieldset.getByRole("combobox", { name: "Voice device" }) as HTMLSelectElement;
+    }
+
+    test("isn't offered until Home Assistant is connected", async () => {
+      renderPanel();
+      await waitFor(() => group("Home Assistant"));
+      expect(screen.queryByRole("group", { name: LEGEND })).toBeNull();
+      expect(requests("GET", "/api/agent/home-assistant/satellites")).toHaveLength(0);
+    });
+
+    test("once connected, offers each voice device and none", async () => {
+      auth = agentAuth({ homeAssistant });
+      renderPanel();
+      const devices = await waitFor(() => group(LEGEND));
+      await devices.findByRole("option", { name: "Kitchen Voice" });
+
+      const options = Array.from(picker(devices).options).map((o) => [o.value, o.textContent]);
+      expect(options).toEqual([
+        ["", "None: timers only show on the display"],
+        ["assist_satellite.den", "Den"],
+        ["assist_satellite.kitchen_voice", "Kitchen Voice"],
+      ]);
+      expect(picker(devices).value).toBe("");
+      expect(devices.getByText(/says so out loud/)).toBeTruthy();
+    });
+
+    test("choosing a device makes it announce timers, and none stops it", async () => {
+      auth = agentAuth({ homeAssistant });
+      const captured = renderPanel(agentConfig({ announceDevice: "assist_satellite.den" }));
+      const devices = await waitFor(() => group(LEGEND));
+      await devices.findByRole("option", { name: "Kitchen Voice" });
+      expect(picker(devices).value).toBe("assist_satellite.den");
+
+      fireEvent.change(picker(devices), { target: { value: "assist_satellite.kitchen_voice" } });
+      expect(captured()?.announceDevice).toBe("assist_satellite.kitchen_voice");
+      fireEvent.change(picker(devices), { target: { value: "" } });
+      expect(captured()?.announceDevice).toBe("");
+    });
+
+    test("a chosen device that Home Assistant no longer has stays chosen until changed", async () => {
+      auth = agentAuth({ homeAssistant });
+      renderPanel(agentConfig({ announceDevice: "assist_satellite.attic" }));
+      const devices = await waitFor(() => group(LEGEND));
+
+      expect(await devices.findByRole("option", { name: "assist_satellite.attic (no longer offered)" })).toBeTruthy();
+      expect(picker(devices).value).toBe("assist_satellite.attic");
+    });
+
+    test("says so when the devices can't be loaded and offers to try again", async () => {
+      auth = agentAuth({ homeAssistant });
+      routes["GET /api/agent/home-assistant/satellites"] = () =>
+        json({ error: "Couldn't reach Home Assistant at ha.local:8123." }, 502);
+      renderPanel();
+      const devices = await waitFor(() => group(LEGEND));
+      expect(await devices.findByText("Couldn't reach Home Assistant at ha.local:8123.")).toBeTruthy();
+
+      routes = defaultRoutes();
+      fireEvent.click(devices.getByRole("button", { name: "Try again" }));
+      expect(await devices.findByRole("option", { name: "Kitchen Voice" })).toBeTruthy();
+      expect(devices.queryByText(/Couldn't reach/)).toBeNull();
+    });
+
+    test("says it's loading while Home Assistant answers", async () => {
+      auth = agentAuth({ homeAssistant });
+      const release = holdRoute("GET /api/agent/home-assistant/satellites");
+      renderPanel();
+      const devices = await waitFor(() => group(LEGEND));
+      expect(devices.getByText("Loading voice devices…")).toBeTruthy();
+
+      await release();
+      expect(await devices.findByRole("option", { name: "Kitchen Voice" })).toBeTruthy();
+      expect(devices.queryByText("Loading voice devices…")).toBeNull();
     });
   });
 

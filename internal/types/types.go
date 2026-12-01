@@ -91,6 +91,9 @@ type Agent struct {
 	// RoomLights are the Home Assistant entity ids of the lights (or switches)
 	// whose state lights or darkens Ziggy's room on the display.
 	RoomLights []string `json:"roomLights"`
+	// AnnounceDevice is the Home Assistant assist_satellite entity id of the
+	// voice device that says when a timer ends; empty for none.
+	AnnounceDevice string `json:"announceDevice"`
 }
 
 // Room is the state of Ziggy's room as the display draws it. Dark is true
@@ -394,4 +397,23 @@ type ScreenCard struct {
 	Markdown string    `json:"markdown"`
 	Source   string    `json:"source,omitempty"`
 	At       time.Time `json:"at"`
+}
+
+// Timer is a countdown Ziggy set. A reminder is a timer with a Message.
+// Label names it ("pasta"). Due is when it ends; Ended is when it did, zero
+// while it runs.
+type Timer struct {
+	ID      string    `json:"id"`
+	Label   string    `json:"label,omitempty"`
+	Message string    `json:"message,omitempty"`
+	Due     time.Time `json:"due"`
+	Created time.Time `json:"created"`
+	Ended   time.Time `json:"ended,omitzero"`
+}
+
+// Timers is every timer, running and ended, with the server's time when the
+// list was sent, so a display can correct for a clock that differs.
+type Timers struct {
+	Now    time.Time `json:"now"`
+	Timers []Timer   `json:"timers"`
 }

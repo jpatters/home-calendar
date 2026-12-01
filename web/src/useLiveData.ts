@@ -12,9 +12,27 @@ import type {
   ScreenCard,
   SnowDaySnapshot,
   TideSnapshot,
+  Timer,
+  Timers,
   WSFrame,
   WeatherSnapshot,
 } from "./types";
+
+/**
+ * The timers, with how many milliseconds the server's clock is ahead of this
+ * browser's when they arrived, so a countdown can follow the server's time.
+ */
+export interface LiveTimers {
+  list: Timer[];
+  serverOffsetMs: number;
+}
+
+const NO_TIMERS: LiveTimers = { list: [], serverOffsetMs: 0 };
+
+function liveTimers(t: Timers | undefined): LiveTimers {
+  if (!t) return NO_TIMERS;
+  return { list: t.timers ?? [], serverOffsetMs: Date.parse(t.now) - Date.now() };
+}
 
 export interface LiveData {
   ready: boolean;
@@ -34,6 +52,8 @@ export interface LiveData {
   hobbies: InventedHobby[];
   /** Whether Ziggy's room is dark; lit until the server says otherwise. */
   room: Room;
+  /** Ziggy's timers, running and ended. */
+  timers: LiveTimers;
 }
 
 const LIT: Room = { dark: false };
@@ -54,6 +74,7 @@ const INITIAL: LiveData = {
   screen: null,
   hobbies: [],
   room: LIT,
+  timers: NO_TIMERS,
 };
 
 export function useLiveData(): LiveData {
@@ -103,6 +124,7 @@ export function useLiveData(): LiveData {
                 screen: frame.screen ?? null,
                 hobbies: frame.hobbies ?? [],
                 room: frame.room ?? LIT,
+                timers: liveTimers(frame.timers),
               };
             case "calendar":
               return { ...s, events: frame.events ?? [] };
@@ -128,6 +150,8 @@ export function useLiveData(): LiveData {
               return { ...s, hobbies: frame.hobbies ?? [] };
             case "room":
               return { ...s, room: frame.room ?? LIT };
+            case "timers":
+              return { ...s, timers: liveTimers(frame.timers) };
             case "config":
               return { ...s, config: frame.config };
             default:

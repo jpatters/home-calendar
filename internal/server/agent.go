@@ -52,6 +52,7 @@ func (s *Server) newAgent(issuer, jokesURL string, timeout time.Duration) {
 		Hockey:   s.hockey.Snapshot,
 		Baseball: s.baseball.Snapshot,
 		RoomDark: s.room.Dark,
+		Timers:   s.timers.List,
 		OnState: func(snap *types.AgentSnapshot) {
 			s.hub.Broadcast(Frame{Type: "agent", Agent: snap})
 		},
@@ -82,6 +83,7 @@ func (s *Server) refreshAgent() {
 		Screen:   s.screen,
 		Diary:    s.diary,
 		Hobbies:  s.hobbies.List,
+		Timers:   s.timers,
 		Now:      s.now,
 	}
 	if client := s.googleCalendarClient(); client != nil {

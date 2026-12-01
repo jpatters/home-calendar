@@ -2,6 +2,11 @@
 // for tests. It implements the token handshake, get_states, subscribe_entities
 // (with SetState to push changes and Drop to cut connections), the entity, area
 // and device registry commands and call_service, and records service calls.
+// assist_satellite.announce answers as a voice device does: it lasts as long
+// as DelayServices says, and another announcement to the same device in that
+// time, or one made busy with BusySatellite, fails as SatelliteBusyError does;
+// DropAfterAnnounce cuts the connection of an announcement it has taken, as a
+// restart while the device speaks does.
 package hatest
 
 import (
@@ -70,6 +75,13 @@ type Server struct {
 	open        map[*websocket.Conn]struct{}
 	commands    []string
 	subs        []*subscription
+	// busy is how many more announcements fail as busy; announcing holds the
+	// voice devices that are saying something.
+	busy       int
+	announcing map[string]bool
+	// dropAnnounce is how many more announcements are taken and then answered
+	// by cutting the connection.
+	dropAnnounce int
 }
 
 // subscription is one subscribe_entities on a connection: the entities it
@@ -88,17 +100,22 @@ func (sub *subscription) wants(entityID string) bool {
 // (from each integration's services.yaml), so a call to a service that
 // doesn't exist fails here as it would on a real instance.
 var services = map[string][]string{
-	"light":         {"turn_on", "turn_off", "toggle"},
-	"switch":        {"turn_on", "turn_off", "toggle"},
-	"input_boolean": {"turn_on", "turn_off", "toggle"},
-	"fan":           {"turn_on", "turn_off", "toggle", "set_percentage", "increase_speed", "decrease_speed", "oscillate", "set_direction", "set_preset_mode"},
-	"media_player":  {"turn_on", "turn_off", "toggle", "volume_up", "volume_down", "volume_set", "volume_mute", "media_play", "media_pause", "media_play_pause", "media_stop", "media_next_track", "media_previous_track", "select_source"},
-	"cover":         {"open_cover", "close_cover", "stop_cover", "toggle", "set_cover_position", "open_cover_tilt", "close_cover_tilt", "stop_cover_tilt", "set_cover_tilt_position"},
-	"climate":       {"turn_on", "turn_off", "toggle", "set_temperature", "set_hvac_mode", "set_fan_mode", "set_preset_mode", "set_humidity", "set_swing_mode"},
-	"scene":         {"turn_on"},
-	"script":        {"turn_on", "turn_off", "toggle"},
-	"lock":          {"lock", "unlock", "open"},
+	"light":            {"turn_on", "turn_off", "toggle"},
+	"switch":           {"turn_on", "turn_off", "toggle"},
+	"input_boolean":    {"turn_on", "turn_off", "toggle"},
+	"fan":              {"turn_on", "turn_off", "toggle", "set_percentage", "increase_speed", "decrease_speed", "oscillate", "set_direction", "set_preset_mode"},
+	"media_player":     {"turn_on", "turn_off", "toggle", "volume_up", "volume_down", "volume_set", "volume_mute", "media_play", "media_pause", "media_play_pause", "media_stop", "media_next_track", "media_previous_track", "select_source"},
+	"cover":            {"open_cover", "close_cover", "stop_cover", "toggle", "set_cover_position", "open_cover_tilt", "close_cover_tilt", "stop_cover_tilt", "set_cover_tilt_position"},
+	"climate":          {"turn_on", "turn_off", "toggle", "set_temperature", "set_hvac_mode", "set_fan_mode", "set_preset_mode", "set_humidity", "set_swing_mode"},
+	"scene":            {"turn_on"},
+	"script":           {"turn_on", "turn_off", "toggle"},
+	"lock":             {"lock", "unlock", "open"},
+	"assist_satellite": {"announce", "start_conversation"},
 }
+
+// busyError is how Home Assistant answers a call_service that raised
+// SatelliteBusyError: a HomeAssistantError without a message.
+var busyError = &Error{Code: "home_assistant_error", Message: ""}
 
 // Error is a Home Assistant WebSocket error result.
 type Error struct{ Code, Message string }
@@ -106,7 +123,7 @@ type Error struct{ Code, Message string }
 // New starts a fake instance with the given entities, areas and devices.
 func New(t *testing.T, entities []Entity, areas []Area, devices []Device) *Server {
 	t.Helper()
-	s := &Server{entities: entities, areas: areas, devices: devices, open: map[*websocket.Conn]struct{}{}}
+	s := &Server{entities: entities, areas: areas, devices: devices, open: map[*websocket.Conn]struct{}{}, announcing: map[string]bool{}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/websocket", s.handle)
 	s.Server = httptest.NewServer(mux)
@@ -134,6 +151,24 @@ func (s *Server) FailServices(code, message string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.serviceError = &Error{Code: code, Message: message}
+}
+
+// BusySatellite makes the next n announcements fail as a busy voice device's
+// do.
+func (s *Server) BusySatellite(n int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.busy = n
+}
+
+// DropAfterAnnounce makes the next n announcements to a free voice device be
+// taken (and recorded in Calls) and then cut the connection instead of
+// answering, as a Home Assistant restart or a network failure while the device
+// speaks does.
+func (s *Server) DropAfterAnnounce(n int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.dropAnnounce = n
 }
 
 // SetState sets an entity's state and tells every subscription that watches
@@ -311,7 +346,16 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 			s.subscribeEntities(ctx, conn, lastID, msg)
 			continue
 		}
+		satellite, announce := s.startAnnouncement(msg)
+		if announce && satellite == "" {
+			s.reply(ctx, conn, lastID, nil, busyError)
+			continue
+		}
 		result, e := s.dispatch(msg)
+		if satellite != "" && s.takeDrop() {
+			s.endAnnouncement(satellite)
+			return
+		}
 		if msg["type"] == "call_service" {
 			s.mu.Lock()
 			delay := s.serviceDelay
@@ -319,11 +363,52 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 			select {
 			case <-time.After(delay):
 			case <-ctx.Done():
+				s.endAnnouncement(satellite)
 				return
 			}
 		}
+		s.endAnnouncement(satellite)
 		s.reply(ctx, conn, lastID, result, e)
 	}
+}
+
+// startAnnouncement reports whether msg is an assist_satellite.announce and,
+// when its voice device is free, marks the device as announcing and returns
+// its id; for a busy device it returns "".
+func (s *Server) startAnnouncement(msg map[string]any) (satellite string, announce bool) {
+	if msg["type"] != "call_service" || msg["domain"] != "assist_satellite" || msg["service"] != "announce" {
+		return "", false
+	}
+	target, _ := msg["target"].(map[string]any)
+	id, _ := target["entity_id"].(string)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.busy > 0 || s.announcing[id] {
+		s.busy = max(s.busy-1, 0)
+		return "", true
+	}
+	s.announcing[id] = true
+	return id, true
+}
+
+// takeDrop reports whether this announcement's connection is to be cut.
+func (s *Server) takeDrop() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.dropAnnounce == 0 {
+		return false
+	}
+	s.dropAnnounce--
+	return true
+}
+
+func (s *Server) endAnnouncement(satellite string) {
+	if satellite == "" {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.announcing, satellite)
 }
 
 func (s *Server) reply(ctx context.Context, conn *websocket.Conn, id int, result any, e *Error) {

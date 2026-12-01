@@ -40,6 +40,7 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 		Screen:   s.screen.Current(),
 		Room:     s.room.Current(),
 		Hobbies:  &hobbies,
+		Timers:   s.timers.Current(),
 	}
 	if data, err := json.Marshal(snap); err == nil {
 		if err := conn.Write(r.Context(), websocket.MessageText, data); err != nil {

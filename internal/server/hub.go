@@ -24,6 +24,9 @@ type Frame struct {
 	// Hobbies is a pointer so an empty list is sent as [] and an unset one
 	// not at all.
 	Hobbies *[]types.InventedHobby `json:"hobbies,omitempty"`
+	// Timers is every timer with the server's time, in timers frames and the
+	// snapshot.
+	Timers *types.Timers `json:"timers,omitempty"`
 }
 
 // Hub fans out frames to every connected WebSocket client. Each client owns a

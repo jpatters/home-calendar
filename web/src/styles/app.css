@@ -775,6 +775,54 @@ button.hottub-widget:focus-visible { outline: 2px solid var(--accent); outline-o
 .dot.ok  { background: #34a853; }
 .dot.bad { background: #fbbc04; }
 
+/* -------- timers in the footer -------- */
+/* Between the connection indicator and the buttons; several timers scroll
+   sideways rather than push the buttons off the screen. */
+.timer-bar {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  justify-content: center;
+  gap: 8px;
+  margin: 0;
+  padding: 2px 0;
+  list-style: none;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.timer-bar > li { flex: 0 0 auto; }
+.timer-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-widget);
+  color: var(--fg);
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
+.timer-name { color: var(--fg-muted); }
+.timer-time { font-weight: 600; font-variant-numeric: tabular-nums; }
+.timer-chip.done,
+.timer-chip.done:hover {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--bg-widget);
+  animation: timer-done-pulse 1.2s ease-in-out infinite;
+}
+.timer-chip.done .timer-name { color: inherit; }
+/* Small enough to stay inside the bar, which clips what overflows it. */
+@keyframes timer-done-pulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50%      { transform: scale(1.04); opacity: 0.7; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .timer-chip.done { animation: none; }
+}
+
 /* -------- modals -------- */
 .modal-backdrop {
   position: fixed;

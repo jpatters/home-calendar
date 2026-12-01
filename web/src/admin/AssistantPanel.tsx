@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Agent, AgentAuth, AgentEffort } from "../types";
 import { getAgentAuth } from "../api";
+import AnnounceDevice from "./AnnounceDevice";
 import AssistantConnection from "./AssistantConnection";
 import ReminderLists from "./ReminderLists";
 import RoomLights from "./RoomLights";
@@ -68,6 +69,13 @@ export default function AssistantPanel({ value, onChange }: Props) {
           homeURL={auth.homeAssistant.url}
           value={value.roomLights}
           onChange={(roomLights) => onChange({ ...value, roomLights })}
+        />
+      )}
+      {auth?.homeAssistant.set && (
+        <AnnounceDevice
+          homeURL={auth.homeAssistant.url}
+          value={value.announceDevice}
+          onChange={(announceDevice) => onChange({ ...value, announceDevice })}
         />
       )}
       <div className="form-grid">
