@@ -9,6 +9,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -19,6 +20,14 @@ import (
 // sayingThenCalling emulates a model whose first response says say and then
 // calls get_lists, and whose second response says reply.
 func sayingThenCalling(t *testing.T, say, reply string) *httptest.Server {
+	t.Helper()
+	return sayingThenCallingHeld(t, say, reply, nil, nil)
+}
+
+// sayingThenCallingHeld is sayingThenCalling that streams the start of the
+// tool call, as the real model does, and then holds the first response open
+// until hold is closed. timedOut is set if nothing closed it in time.
+func sayingThenCallingHeld(t *testing.T, say, reply string, hold chan struct{}, timedOut *atomic.Bool) *httptest.Server {
 	t.Helper()
 	var hits atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -43,11 +52,21 @@ func sayingThenCalling(t *testing.T, say, reply string) *httptest.Server {
 			return
 		}
 		call := `{"type":"function_call","id":"fc_1","call_id":"call_1","name":"get_lists","arguments":"{}","status":"completed"}`
+		if say != "" {
+			delta("msg_1", say)
+		}
+		event("response.output_item.added", `{"type":"response.output_item.added","sequence_number":1,"output_index":1,"item":{"type":"function_call","id":"fc_1","call_id":"call_1","name":"get_lists","arguments":"","status":"in_progress"}}`)
+		if hold != nil {
+			select {
+			case <-hold:
+			case <-time.After(3 * time.Second):
+				timedOut.Store(true)
+			}
+		}
 		if say == "" {
 			completed(call)
 			return
 		}
-		delta("msg_1", say)
 		completed(message("msg_1", say) + "," + call)
 	}))
 	t.Cleanup(srv.Close)
@@ -203,5 +222,30 @@ func TestAReplyThatIsNotStreamedHasNoBlankLine(t *testing.T) {
 
 	if want := "Let me check the list. Milk is on it."; status != http.StatusOK || body["output"] != want {
 		t.Errorf("status %d, output %q; want %q", status, body["output"], want)
+	}
+}
+
+// The model streams that it is calling a tool well before its response is
+// complete, and the blank line goes out then, not when the tool runs.
+func TestTheBlankLineIsStreamedWhileTheModelsResponseIsStillOpen(t *testing.T) {
+	hold := make(chan struct{})
+	var timedOut atomic.Bool
+	openai := sayingThenCallingHeld(t, "Let me check the list.", "Milk is on it.", hold, &timedOut)
+	app := agentApp(t, true, "sk-test", openai.URL)
+	mac := connectGatedLists(t, app)
+	close(mac.proceed)
+
+	var once sync.Once
+	lines := readLines(t, app, spokenBody, func(n int, line string) {
+		if n == 2 {
+			once.Do(func() { close(hold) })
+		}
+	})
+
+	if timedOut.Load() {
+		t.Error("the blank line wasn't streamed until the model's response was complete")
+	}
+	if len(lines) != 4 || lines[1] != `{"content":"\n\n","type":"item"}` {
+		t.Errorf("lines =\n%s\nwant the acknowledgement, a blank line, the answer, the end", strings.Join(lines, "\n"))
 	}
 }

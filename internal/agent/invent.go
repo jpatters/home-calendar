@@ -253,7 +253,7 @@ func (a *Agent) InventHobby(ctx context.Context, existing []types.InventedHobby)
 			message(responses.EasyInputMessageRoleUser, takenHobbies(existing, how)),
 		}},
 	}
-	resp, err := a.respond(ctx, params, func(string, string) {}, func() {})
+	resp, err := a.respond(ctx, params, func(string, string) {}, func() {}, func() {})
 	if err != nil {
 		return types.InventedHobby{}, err
 	}

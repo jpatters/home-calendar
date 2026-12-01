@@ -101,7 +101,7 @@ func (a *Agent) WriteDiary(ctx context.Context, in DiaryInput) (diary.Entry, err
 			message(responses.EasyInputMessageRoleUser, a.diaryFacts(cfg, in, day)),
 		}},
 	}
-	resp, err := a.respond(ctx, params, func(string, string) {}, func() {})
+	resp, err := a.respond(ctx, params, func(string, string) {}, func() {}, func() {})
 	if err != nil {
 		return diary.Entry{}, err
 	}

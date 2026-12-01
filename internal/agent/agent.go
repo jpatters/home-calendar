@@ -436,7 +436,7 @@ func (a *Agent) run(ctx context.Context, caps Capabilities, conversationID, text
 			sp.pause()
 			a.setTool("web_search")
 			sp.toolRan()
-		})
+		}, sp.pause)
 		model.done(resp)
 		if err != nil {
 			return "", err
@@ -462,9 +462,10 @@ func (a *Agent) run(ctx context.Context, caps Capabilities, conversationID, text
 
 // respond streams one Responses request with the current credential and
 // returns the completed response, passing each piece of text to onText as it
-// arrives and calling onSearch as each web search starts. Only
+// arrives, calling onSearch as each web search starts and onCall as each
+// function call starts, well before the response completes. Only
 // response.completed is a success.
-func (a *Agent) respond(ctx context.Context, params responses.ResponseNewParams, onText func(itemID, delta string), onSearch func()) (*responses.Response, error) {
+func (a *Agent) respond(ctx context.Context, params responses.ResponseNewParams, onText func(itemID, delta string), onSearch, onCall func()) (*responses.Response, error) {
 	token, err := a.opts.Token(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("agent: credential: %w", err)
@@ -485,6 +486,10 @@ func (a *Agent) respond(ctx context.Context, params responses.ResponseNewParams,
 			onText(d.ItemID, d.Delta)
 		case "response.web_search_call.in_progress":
 			onSearch()
+		case "response.output_item.added":
+			if ev.AsResponseOutputItemAdded().Item.Type == "function_call" {
+				onCall()
+			}
 		case "response.output_item.done":
 			streamed = append(streamed, ev.AsResponseOutputItemDone().Item)
 		case "response.completed":
