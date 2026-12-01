@@ -41,10 +41,43 @@ func TestAnnounceAsksTheVoiceDeviceToSayTheMessage(t *testing.T) {
 	}
 }
 
+// notOneVoiceDevice are ids that aren't exactly one voice device's: Home
+// Assistant would split a list and make several devices speak.
+var notOneVoiceDevice = []string{
+	"",
+	"assist_satellite",
+	"assist_satellite.",
+	"assist_satellite.x,light.kitchen",
+	"assist_satellite.a, assist_satellite.b",
+	"assist_satellite.kitchen\nlight.kitchen",
+	"assist_satellite.kitchen\n",
+	"assist_satellite.kitchen ",
+	" assist_satellite.kitchen",
+	"assist_satellite.Kitchen",
+	"Assist_satellite.kitchen",
+	"assist_satellite.kitchen.voice",
+	"assist_satellite..kitchen",
+	"assist_satellite.kitchen-voice",
+	"assist_satellite.küche",
+}
+
+func TestOnlyOneCanonicalVoiceDeviceIdIsAVoiceDevice(t *testing.T) {
+	for _, id := range []string{"assist_satellite.kitchen_voice", "assist_satellite.den", "assist_satellite.x", "assist_satellite.room_2", "assist_satellite._"} {
+		if !homeassistant.IsSatelliteID(id) {
+			t.Errorf("IsSatelliteID(%q) = false, want true", id)
+		}
+	}
+	for _, id := range append([]string{"light.kitchen", "media_player.assist_satellite"}, notOneVoiceDevice...) {
+		if homeassistant.IsSatelliteID(id) {
+			t.Errorf("IsSatelliteID(%q) = true, want false", id)
+		}
+	}
+}
+
 func TestAnnounceRefusesAnythingButAVoiceDeviceWithoutCallingHomeAssistant(t *testing.T) {
 	s := voiceHome(t)
 
-	for _, id := range []string{"light.kitchen", "lock.front_door", "script.goodnight", "assist_satellite.", "assist_satellite", "", "media_player.assist_satellite"} {
+	for _, id := range append([]string{"light.kitchen", "lock.front_door", "script.goodnight", "media_player.assist_satellite"}, notOneVoiceDevice...) {
 		err := client(s).Announce(context.Background(), id, "Hello.")
 
 		if err == nil || !strings.Contains(err.Error(), "voice device") {

@@ -199,6 +199,9 @@ func (s *Server) announce(ctx context.Context, t types.Timer, retry time.Duratio
 		case device == "":
 			log.Printf("timers: %s ended; not announced, as no voice device is chosen", t.ID)
 			return
+		case !homeassistant.IsSatelliteID(device):
+			log.Printf("timers: %s ended; not announced, as %q isn't exactly one voice device", t.ID, device)
+			return
 		}
 		err := homeassistant.New(ha.URL, ha.Token).Announce(ctx, device, message)
 		switch {

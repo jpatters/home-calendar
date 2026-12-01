@@ -14,6 +14,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/jpatters/home-calendar/internal/homeassistant"
 	"github.com/jpatters/home-calendar/internal/types"
 )
 
@@ -232,6 +233,9 @@ func normalizeAgent(cur, def types.Agent) types.Agent {
 	cur.ReminderLists = uniqueIDs(cur.ReminderLists)
 	cur.RoomLights = uniqueIDs(cur.RoomLights)
 	cur.AnnounceDevice = strings.TrimSpace(cur.AnnounceDevice)
+	if !homeassistant.IsSatelliteID(cur.AnnounceDevice) {
+		cur.AnnounceDevice = ""
+	}
 	return cur
 }
 

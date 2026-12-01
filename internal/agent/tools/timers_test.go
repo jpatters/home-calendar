@@ -96,6 +96,9 @@ func TestSetTimerSaysWhenItWillOnlyShowOnTheScreen(t *testing.T) {
 	for name, edit := range map[string]func(*tools.Deps){
 		"no voice device chosen":         func(d *tools.Deps) { *d = withConfig(*d, func(c *types.Config) { c.Agent.AnnounceDevice = "" }) },
 		"Home Assistant isn't connected": func(d *tools.Deps) { d.Home = nil },
+		"a device id that names two devices": func(d *tools.Deps) {
+			*d = withConfig(*d, func(c *types.Config) { c.Agent.AnnounceDevice = "assist_satellite.kitchen,light.kitchen" })
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			d, store := timerDeps(t)

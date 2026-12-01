@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jpatters/home-calendar/internal/agent"
+	"github.com/jpatters/home-calendar/internal/homeassistant"
 	"github.com/jpatters/home-calendar/internal/timers"
 	"github.com/jpatters/home-calendar/internal/types"
 )
@@ -47,9 +48,9 @@ func (d Deps) now() time.Time {
 }
 
 // announced reports whether a timer's end will be said aloud: Home Assistant
-// is connected and a voice device is chosen.
+// is connected and the chosen voice device is exactly one voice device.
 func (d Deps) announced() bool {
-	return d.Home != nil && d.Config().Agent.AnnounceDevice != ""
+	return d.Home != nil && homeassistant.IsSatelliteID(d.Config().Agent.AnnounceDevice)
 }
 
 type setTimerArgs struct {

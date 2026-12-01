@@ -533,6 +533,21 @@ func TestAgentAnnounceDeviceIsTrimmedAndEmptyUntilChosen(t *testing.T) {
 	}
 }
 
+func TestAgentAnnounceDeviceThatIsntExactlyOneVoiceDeviceIsDropped(t *testing.T) {
+	for _, id := range []string{"assist_satellite.x,light.kitchen", "assist_satellite.a, assist_satellite.b", "assist_satellite.Kitchen", "assist_satellite.kitchen.voice", "light.kitchen"} {
+		s := openSeeded(t, `{}`)
+		in := s.Get()
+		in.Agent.AnnounceDevice = id
+		saved, err := s.Replace(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := saved.Agent.AnnounceDevice; got != "" {
+			t.Errorf("announceDevice %q was kept as %q, want it empty", id, got)
+		}
+	}
+}
+
 func TestAgentRoomLightsKeepTheChosenLightsOnce(t *testing.T) {
 	s := openSeeded(t, `{}`)
 	in := s.Get()

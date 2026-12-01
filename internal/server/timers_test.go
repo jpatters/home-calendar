@@ -445,6 +445,21 @@ func TestATimerEndsOnTheScreenOnlyWithoutAVoiceDevice(t *testing.T) {
 	}
 }
 
+func TestADeviceIdThatNamesTwoDevicesIsNeverAnnouncedOn(t *testing.T) {
+	ha := voiceDevice(t)
+	ta := newTimerApp(t, ha)
+	ta.chooseVoiceDevice(t, kitchenVoice+",light.kitchen")
+	ta.set(t, "pasta", "", time.Minute)
+
+	ta.clk.Advance(time.Minute)
+
+	eventually(t, "the timer to end", func() bool { return !ta.list()[0].Ended.IsZero() })
+	settle()
+	if ha.Attempts() != 0 {
+		t.Errorf("Home Assistant was contacted %d times", ha.Attempts())
+	}
+}
+
 func TestTimersThatEndCloseTogetherAreAllAnnouncedOneAfterAnother(t *testing.T) {
 	ha := voiceDevice(t)
 	ha.DelayServices(40 * time.Millisecond)

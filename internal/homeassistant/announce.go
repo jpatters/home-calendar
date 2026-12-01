@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -23,6 +24,18 @@ const satelliteDomain = "assist_satellite"
 // it may well have been heard, so it must not be sent again.
 var ErrUnconfirmed = errors.New("Home Assistant didn't confirm the announcement; it may have been made")
 
+// satelliteID is exactly one voice device's entity id, in Home Assistant's
+// canonical form: lower-case letters, digits and underscores after the domain.
+var satelliteID = regexp.MustCompile(`^` + satelliteDomain + `\.[a-z0-9_]+$`)
+
+// IsSatelliteID reports whether entityID is exactly one voice device's entity
+// id ("assist_satellite.kitchen_voice"), with nothing before or after it. Home
+// Assistant splits a comma-separated list of ids, so anything looser could
+// make several devices speak.
+func IsSatelliteID(entityID string) bool {
+	return satelliteID.MatchString(entityID)
+}
+
 // Satellite is a voice device (an assist_satellite entity).
 type Satellite struct {
 	EntityID string `json:"entityId"`
@@ -30,8 +43,9 @@ type Satellite struct {
 }
 
 // Announce has the voice device entityID say message, with Home Assistant's
-// assist_satellite.announce. It calls nothing else, and refuses any entity
-// that isn't an assist_satellite without contacting Home Assistant.
+// assist_satellite.announce. It calls nothing else, and refuses any id that
+// isn't exactly one voice device's (IsSatelliteID) without contacting Home
+// Assistant.
 //
 // It returns ErrUnconfirmed for any failure once the command may have been
 // sent, since the device may be speaking it. Every other error proves that
@@ -39,9 +53,8 @@ type Satellite struct {
 // rejected token), or an error result from Home Assistant, such as a busy
 // device (one that is already announcing).
 func (c *Client) Announce(ctx context.Context, entityID, message string) error {
-	domain, object, _ := strings.Cut(entityID, ".")
-	if domain != satelliteDomain || object == "" {
-		return fmt.Errorf("%q isn't a voice device (an %s entity), so I can't announce on it", entityID, satelliteDomain)
+	if !IsSatelliteID(entityID) {
+		return fmt.Errorf("%q isn't exactly one voice device (an %s.<name> entity id), so I can't announce on it", entityID, satelliteDomain)
 	}
 	connectCtx, cancelConnect := context.WithTimeout(ctx, callTimeout)
 	conn, err := c.connect(connectCtx)

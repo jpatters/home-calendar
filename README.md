@@ -325,7 +325,9 @@ one is on, when none is chosen, when Home Assistant isn't connected or can't be
 reached, and when every one is `unavailable` or `unknown`. `announceDevice` is
 the Home Assistant entity id of the voice device (an `assist_satellite`, e.g.
 `assist_satellite.kitchen_voice`) that says when a timer ends; empty means
-timers only show on the display. Credentials are **never** stored in the config — it is served to
+timers only show on the display. A value that isn't exactly one such id
+(lower-case letters, digits and underscores after `assist_satellite.`, no list)
+is saved as empty. Credentials are **never** stored in the config — it is served to
 every browser without authentication. They live in `secrets.json` next to
 `config.json` — see [Assistant setup](#assistant-setup-ziggy).
 
