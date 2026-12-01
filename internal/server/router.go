@@ -6,7 +6,6 @@ import (
 	"log"
 	"net/http"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"code.dny.dev/ssrf"
@@ -14,6 +13,7 @@ import (
 	"github.com/jpatters/home-calendar/internal/baseball"
 	"github.com/jpatters/home-calendar/internal/chatgpt"
 	"github.com/jpatters/home-calendar/internal/config"
+	"github.com/jpatters/home-calendar/internal/diary"
 	"github.com/jpatters/home-calendar/internal/hobbies"
 	"github.com/jpatters/home-calendar/internal/hockey"
 	"github.com/jpatters/home-calendar/internal/homeassistant"
@@ -35,9 +35,15 @@ type Server struct {
 	memories *memories.Store
 	voices   *voices.Store
 	hobbies  *hobbies.Store
-	// inventing is set while a hobby is being invented.
-	inventing atomic.Bool
-	now       func() time.Time
+	diary    *diary.Store
+	// modelMu guards modelBusy and diaryDeleted. modelBusy names the
+	// background model request that is running, if one is (modelHobby or
+	// modelDiary): they run one at a time. diaryDeleted is the date whose entry
+	// an admin deleted, which the schedule doesn't write again.
+	modelMu      sync.Mutex
+	modelBusy    string
+	diaryDeleted string
+	now          func() time.Time
 	// heardMu guards heard, the latest hearing not yet taken by a spoken
 	// request.
 	heardMu sync.Mutex
@@ -67,6 +73,8 @@ type Server struct {
 	// stopHobbies ends the hobby schedule; hobbiesStopped closes once it has.
 	stopHobbies      context.CancelFunc
 	hobbiesStopped   chan struct{}
+	stopDiary        context.CancelFunc
+	diaryStopped     chan struct{}
 	geocode          func(ctx context.Context, query string) ([]weather.GeoResult, error)
 	teamSearch       func(ctx context.Context, query string) ([]baseball.TeamResult, error)
 	hockeyTeamSearch func(ctx context.Context, query string) ([]hockey.TeamResult, error)
@@ -80,6 +88,7 @@ type Options struct {
 	Memories *memories.Store
 	Voices   *voices.Store
 	Hobbies  *hobbies.Store
+	Diary    *diary.Store
 	// Now is the server's clock; nil means time.Now.
 	Now func() time.Time
 	// ChatGPTIssuer is the Sign in with ChatGPT authorization server; empty
@@ -96,6 +105,9 @@ type Options struct {
 	// hobbyEvery, when set, replaces how often the schedule checks whether
 	// a hobby is due.
 	hobbyEvery time.Duration
+	// diaryEvery, when set, replaces how often the schedule checks whether
+	// a diary entry is due.
+	diaryEvery time.Duration
 	// lightsRetry, when set, replaces how long the lights watcher waits
 	// before trying Home Assistant again.
 	lightsRetry time.Duration
@@ -111,8 +123,14 @@ func New(ctx context.Context, o Options) (*Server, http.Handler, error) {
 	if o.Hobbies == nil {
 		return nil, nil, errors.New("server: a hobby store is required")
 	}
+	if o.Diary == nil {
+		return nil, nil, errors.New("server: a diary store is required")
+	}
 	if o.hobbyEvery <= 0 {
 		o.hobbyEvery = inventCheckEvery
+	}
+	if o.diaryEvery <= 0 {
+		o.diaryEvery = diaryCheckEvery
 	}
 	if o.Now == nil {
 		o.Now = time.Now
@@ -125,6 +143,7 @@ func New(ctx context.Context, o Options) (*Server, http.Handler, error) {
 		memories: o.Memories,
 		voices:   o.Voices,
 		hobbies:  o.Hobbies,
+		diary:    o.Diary,
 		now:      o.Now,
 		hub:      hub,
 		rootCtx:  ctx,
@@ -188,6 +207,13 @@ func New(ctx context.Context, o Options) (*Server, http.Handler, error) {
 		defer close(s.hobbiesStopped)
 		s.scheduleHobbies(hobbyCtx, o.hobbyEvery)
 	}()
+	diaryCtx, stopDiary := context.WithCancel(ctx)
+	s.stopDiary = stopDiary
+	s.diaryStopped = make(chan struct{})
+	go func() {
+		defer close(s.diaryStopped)
+		s.scheduleDiary(diaryCtx, o.diaryEvery)
+	}()
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/config", s.handleGetConfig)
@@ -244,6 +270,9 @@ func New(ctx context.Context, o Options) (*Server, http.Handler, error) {
 	mux.HandleFunc("GET /api/hobbies", s.handleListHobbies)
 	mux.HandleFunc("POST /api/hobbies/invent", s.handleInventHobby)
 	mux.HandleFunc("DELETE /api/hobbies/{id}", s.handleDeleteHobby)
+	mux.HandleFunc("GET /api/diary", s.handleListDiary)
+	mux.HandleFunc("POST /api/diary/write", s.handleWriteDiary)
+	mux.HandleFunc("DELETE /api/diary/{date}", s.handleDeleteDiaryEntry)
 	mux.HandleFunc("DELETE /api/screen", s.handleCloseScreen)
 	mux.HandleFunc("GET /api/screen/image", s.handleScreenImage)
 	mux.HandleFunc("GET /api/ws", s.handleWS)
@@ -260,7 +289,9 @@ func New(ctx context.Context, o Options) (*Server, http.Handler, error) {
 // Shutdown stops background fetchers.
 func (s *Server) Shutdown() {
 	s.stopHobbies()
+	s.stopDiary()
 	<-s.hobbiesStopped
+	<-s.diaryStopped
 	s.watcher.Stop()
 	s.ical.Stop()
 	s.weather.Stop()

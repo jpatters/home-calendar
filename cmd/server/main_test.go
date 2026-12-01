@@ -113,6 +113,36 @@ func TestStartupOpensTheHobbiesBesideTheConfig(t *testing.T) {
 	}
 }
 
+func TestStartupOpensTheDiaryBesideTheConfig(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "")
+	t.Setenv("GOOGLE_SERVICE_ACCOUNT_JSON", "")
+	dir := t.TempDir()
+
+	st, err := openStores(filepath.Join(dir, "config.json"))
+	if err != nil {
+		t.Fatalf("openStores: %v", err)
+	}
+	if err := st.diary.MarkFailure(time.Now()); err != nil {
+		t.Fatalf("MarkFailure: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "diary.json")); err != nil {
+		t.Errorf("diary.json not saved beside config.json: %v", err)
+	}
+}
+
+func TestStartupFailsOnACorruptDiaryFile(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "")
+	t.Setenv("GOOGLE_SERVICE_ACCOUNT_JSON", "")
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "diary.json"), []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := openStores(filepath.Join(dir, "config.json")); err == nil {
+		t.Errorf("openStores err = nil, want startup to stop on a corrupt diary file")
+	}
+}
+
 func TestStartupFailsOnACorruptHobbiesFile(t *testing.T) {
 	t.Setenv("OPENAI_API_KEY", "")
 	t.Setenv("GOOGLE_SERVICE_ACCOUNT_JSON", "")

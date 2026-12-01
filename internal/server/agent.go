@@ -48,6 +48,7 @@ func (s *Server) newAgent(issuer, jokesURL string, timeout time.Duration) {
 		Config:   s.cfg.Get,
 		Memories: s.memories,
 		Hobbies:  s.hobbies.List,
+		Weather:  s.weather.Snapshot,
 		Hockey:   s.hockey.Snapshot,
 		Baseball: s.baseball.Snapshot,
 		RoomDark: s.room.Dark,
@@ -79,6 +80,9 @@ func (s *Server) refreshAgent() {
 		Memories: s.memories,
 		Voices:   s.voices,
 		Screen:   s.screen,
+		Diary:    s.diary,
+		Hobbies:  s.hobbies.List,
+		Now:      s.now,
 	}
 	if client := s.googleCalendarClient(); client != nil {
 		deps.Calendar = client
@@ -160,8 +164,12 @@ func (s *Server) handleAgentConverse(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	converse := s.agent.Converse
+	query := strings.TrimSpace(body.Query)
+	// The diary names the speaker only when the voice is a named one.
+	var speakerName string
 	if body.DeviceID != "" {
 		speaker := s.speaker()
+		speakerName = speaker.Name
 		converse = func(ctx context.Context, conversationID, text string, onText func(string)) (string, error) {
 			return s.agent.ConverseSpoken(ctx, conversationID, text, speaker, onText)
 		}
@@ -172,9 +180,12 @@ func (s *Server) handleAgentConverse(w http.ResponseWriter, r *http.Request) {
 		out = newSpokenStream(w)
 		onText = out.item
 	}
-	reply, err := converse(r.Context(), body.ConversationID, strings.TrimSpace(body.Query), onText)
+	reply, err := converse(r.Context(), body.ConversationID, query, onText)
 	if err != nil {
 		log.Printf("agent: %v", err)
+	} else {
+		// After the reply is written, so the diary's save doesn't delay it.
+		defer s.logConversation(speakerName, query, reply)
 	}
 	// A voice device keeps listening after a spoken question, so the answer
 	// needs no wake word. Nothing else does: with nobody speaking, Home

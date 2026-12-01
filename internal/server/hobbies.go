@@ -14,7 +14,8 @@ import (
 
 // Ziggy invents a hobby overnight about once a week, and a grown-up can ask
 // for one from admin. Every change to the hobbies is broadcast as a hobbies
-// frame. Only one invention runs at a time, whoever asked for it.
+// frame. Only one invention runs at a time, whoever asked for it, and never
+// while the diary is being written (see claimModel).
 
 const (
 	// inventCheckEvery is how often the schedule checks whether a hobby is
@@ -54,11 +55,15 @@ func (s *Server) handleInventHobby(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "Ziggy isn't set up yet. Sign in with ChatGPT or add an OpenAI API key first.")
 		return
 	}
-	if !s.inventing.CompareAndSwap(false, true) {
+	if busy, ok := s.claimModel(modelHobby); !ok {
+		if busy == modelDiary {
+			writeError(w, http.StatusConflict, "Ziggy is busy writing his diary. Please try again in a few minutes.")
+			return
+		}
 		writeError(w, http.StatusConflict, "Ziggy is already inventing a hobby.")
 		return
 	}
-	defer s.inventing.Store(false)
+	defer s.releaseModel()
 	// The household's root context, not the request's: a hobby that's
 	// already being drawn is kept even if the admin page is closed.
 	h, err := s.inventHobby(s.rootCtx)
@@ -96,10 +101,10 @@ func (s *Server) scheduleHobbies(ctx context.Context, every time.Duration) {
 // oldest. It needs Ziggy switched on and set up, and waits inventRetryAfter
 // after a failure so a broken model isn't asked at every check.
 func (s *Server) inventIfDue(ctx context.Context) {
-	if !s.inventing.CompareAndSwap(false, true) {
+	if _, ok := s.claimModel(modelHobby); !ok {
 		return
 	}
-	defer s.inventing.Store(false)
+	defer s.releaseModel()
 	for ctx.Err() == nil && s.inventDue() {
 		h, err := s.inventHobby(ctx)
 		if ctx.Err() != nil {
@@ -131,7 +136,7 @@ func (s *Server) inventDue() bool {
 }
 
 // inventHobby has Ziggy invent a hobby, keeps it and broadcasts the change.
-// The caller holds s.inventing.
+// The caller holds the model (claimModel).
 func (s *Server) inventHobby(ctx context.Context) (types.InventedHobby, error) {
 	drawn, err := s.agent.InventHobby(ctx, s.hobbies.List())
 	if err != nil {
