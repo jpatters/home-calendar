@@ -69,7 +69,7 @@ private network.
   is unicast UDP to a fixed address, so it works from the default Docker bridge
   network without host networking.
 - **Assistant (Ziggy)**: optional voice assistant that can answer questions
-  about the calendar, live game scores and the weather, add/change/delete
+  about the calendar, live game scores, the weather and the tides, add/change/delete
   calendar events, and read or change the hot tub and pool temperatures. For
   questions that combine several lookups (say, the next practice this month)
   it can write a short JavaScript program that can only look things up, never

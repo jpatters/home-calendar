@@ -202,7 +202,7 @@ func TestRunCodeIsOfferedWithOnlyTheLookups(t *testing.T) {
 	if run == nil {
 		t.Fatal("run_code is not offered")
 	}
-	for _, name := range []string{"list_events", "get_weather", "get_scores", "get_hot_tub", "get_pool", "list_devices", "get_lists"} {
+	for _, name := range []string{"list_events", "get_weather", "get_scores", "get_tides", "get_hot_tub", "get_pool", "list_devices", "get_lists"} {
 		if !strings.Contains(run.Description(), name) {
 			t.Errorf("run_code's description doesn't offer %s:\n%s", name, run.Description())
 		}

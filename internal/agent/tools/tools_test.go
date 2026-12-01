@@ -24,7 +24,7 @@ func TestAllOffersEveryToolWithAStrictSchema(t *testing.T) {
 	d.Memories = memoryStore(t)
 	d.Screen = &wallScreen{}
 	want := []string{
-		"close_screen", "control_device", "create_event", "delete_event", "forget", "get_hot_tub", "get_pool", "get_scores", "get_weather",
+		"close_screen", "control_device", "create_event", "delete_event", "forget", "get_hot_tub", "get_pool", "get_scores", "get_tides", "get_weather",
 		"list_devices", "list_events", "name_voice", "remember", "run_code", "set_hot_tub_target", "set_pool_target", "show_on_screen", "update_event", "update_memory",
 	}
 
@@ -502,6 +502,47 @@ func TestGetWeatherExplainsWhenNotSetUp(t *testing.T) {
 
 	if !strings.Contains(strings.ToLower(err.Error()), "weather") {
 		t.Errorf("error %q should say weather isn't available", err)
+	}
+}
+
+// --- get_tides ---
+
+func tideDeps(t *testing.T, enabled bool, snap *types.TideSnapshot) tools.Deps {
+	t.Helper()
+	d := withConfig(baseDeps(t), func(c *types.Config) { c.Tide = types.Tide{Enabled: enabled, StationCode: "01710"} })
+	d.Tide = staticTide{snap}
+	return d
+}
+
+func TestGetTidesReturnsTheHighAndLowTides(t *testing.T) {
+	high := time.Date(2026, 11, 30, 14, 5, 0, 0, time.UTC)
+	d := tideDeps(t, true, &types.TideSnapshot{Units: "metric", CurrentMeters: 1.2, Events: []types.TideEvent{{Time: high, Type: "high", HeightMeters: 3.4}}})
+
+	out := mustCall(t, d, "get_tides", `{}`)
+
+	s := decode[types.TideSnapshot](t, out)
+	if s.CurrentMeters != 1.2 || len(s.Events) != 1 || s.Events[0].Type != "high" || !s.Events[0].Time.Equal(high) || s.Events[0].HeightMeters != 3.4 {
+		t.Errorf("output %s should carry the current height and the tide events", out)
+	}
+}
+
+func TestGetTidesExplainsWhenTheWidgetIsOff(t *testing.T) {
+	for name, d := range map[string]tools.Deps{
+		"disabled":   tideDeps(t, false, &types.TideSnapshot{}),
+		"no station": withConfig(tideDeps(t, true, &types.TideSnapshot{}), func(c *types.Config) { c.Tide.StationCode = "" }),
+	} {
+		err := mustFail(t, d, "get_tides", `{}`)
+		if !strings.Contains(strings.ToLower(err.Error()), "tide") {
+			t.Errorf("%s: error %q should say tides aren't available", name, err)
+		}
+	}
+}
+
+func TestGetTidesExplainsWhenNothingHasLoaded(t *testing.T) {
+	err := mustFail(t, tideDeps(t, true, nil), "get_tides", `{}`)
+
+	if !strings.Contains(strings.ToLower(err.Error()), "tide") {
+		t.Errorf("error %q should say tides aren't available", err)
 	}
 }
 

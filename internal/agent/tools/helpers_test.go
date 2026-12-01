@@ -117,6 +117,10 @@ type staticWeather struct{ snap *types.WeatherSnapshot }
 
 func (s staticWeather) Snapshot() *types.WeatherSnapshot { return s.snap }
 
+type staticTide struct{ snap *types.TideSnapshot }
+
+func (s staticTide) Snapshot() *types.TideSnapshot { return s.snap }
+
 // fakeHotTub stands in for the in.touch2 module, which talks UDP and has no
 // cheap fake outside its own package. It records each write.
 type fakeHotTub struct {
