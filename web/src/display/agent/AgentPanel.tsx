@@ -24,6 +24,8 @@ import {
 interface Props {
   agent: AgentSnapshot | null;
   weather: WeatherSnapshot | null;
+  /** Where the weather is for; the weather station's solar reading needs it to judge the sky. */
+  location?: { latitude: number; longitude: number };
   /** The hobbies Ziggy invented, oldest first; they join his schedule. */
   invented?: InventedHobby[];
   /** The latest games of the followed teams; a win yesterday puts Ziggy in that team's jersey. */
@@ -140,6 +142,7 @@ const NONE_INVENTED: InventedHobby[] = [];
 export default function AgentPanel({
   agent,
   weather,
+  location,
   invented = NONE_INVENTED,
   teamGames,
   roomDark = false,
@@ -182,6 +185,7 @@ export default function AgentPanel({
     quietEnd: settings.quietEnd,
     invented: invented.map((h) => h.id),
     teamGames,
+    location,
   });
   const hobby = invented.find((h) => h.id === scene.activity);
 
@@ -285,6 +289,8 @@ export default function AgentPanel({
   const rects = roomRects({
     sky: scene.sky,
     conditions: scene.conditions,
+    wind: scene.wind,
+    leaves: scene.leaves,
     biscuit: scene.biscuit,
     tick: frame,
     blanket: scene.outfit === "christmas" ? "#2e8b57" : "#5b7fd6",

@@ -5,7 +5,8 @@ import biscuitFixture from "./biscuit.fixture.json";
 import { BEDSIDE_X, INVENTED_X, LOOKOUT_X, ROOM_W } from "./sprites/room";
 import { sceneFor, type TeamGame } from "./scene";
 import { jerseyColours } from "./sprites/jerseys";
-import type { AgentSnapshot, InventedHobby } from "../../types";
+import { clearSkyIrradiance, solarElevation } from "./sun";
+import type { AgentSnapshot, InventedHobby, WeatherSnapshot } from "../../types";
 
 type Settings = { textInputEnabled: boolean; quietStart: string; quietEnd: string; voiceDelayMs: number };
 
@@ -787,5 +788,118 @@ describe("AgentPanel with the kitchen lights off", () => {
     advance(60 * 1000);
     expect(screen.queryByRole("img", { name: "Assistant is sleeping" })).toBeNull();
     expect(screen.getByRole("group", { name: "Room is dark" })).toBeTruthy();
+  });
+});
+
+describe("AgentPanel window", () => {
+  const SUN = "#ffd84a";
+  const TRUNK = "#6b4528";
+  const noon = () => new Date(2026, 6, 15, 12, 0);
+  // A place whose local mean time is the clock's, so that noon is high in the sky wherever the tests run.
+  const place = () => ({ latitude: 45, longitude: -noon().getTimezoneOffset() / 4 });
+
+  function weather(code: number, windSpeed: number, solar?: number): WeatherSnapshot {
+    return {
+      updatedAt: noon().toISOString(),
+      units: "metric",
+      timezone: "UTC",
+      current: {
+        time: "2026-07-15T12:00",
+        temperatureC: 20,
+        apparentC: 20,
+        humidity: 50,
+        windSpeed,
+        weatherCode: code,
+        isDay: true,
+        precipitation: 0,
+      },
+      daily: [
+        {
+          date: "2026-07-15",
+          maxC: 22,
+          minC: 12,
+          weatherCode: code,
+          sunrise: "2026-07-15T05:00",
+          sunset: "2026-07-15T21:00",
+          precipMM: 0,
+          windSpeedMax: windSpeed,
+        },
+      ],
+      station:
+        solar === undefined
+          ? null
+          : {
+              updatedAt: noon().toISOString(),
+              hasOutdoor: true,
+              hasIndoor: false,
+              indoorTempC: 0,
+              indoorHumidity: 0,
+              pressureHPa: 1013,
+              windGust: 0,
+              windDirection: 0,
+              hasSolar: true,
+              solarWM2: solar,
+              hasRain: false,
+              rainRate: 0,
+              rainEvent: 0,
+              rainDaily: 0,
+              rainWeekly: 0,
+              rainMonthly: 0,
+              rainYearly: 0,
+            },
+    };
+  }
+
+  const clearSky = () => {
+    const { latitude, longitude } = place();
+    return clearSkyIrradiance(solarElevation(noon(), latitude, longitude));
+  };
+  const drawn = (container: HTMLElement, fill: string) => container.querySelectorAll(`rect[fill="${fill}"]`);
+
+  beforeEach(() => {
+    vi.setSystemTime(noon());
+  });
+
+  test("the sun shines in the window when the station's solar reading says the sky is clear, though Open-Meteo says overcast", () => {
+    const { container } = render(
+      <AgentPanel agent={null} weather={weather(3, 5, clearSky())} location={place()} settings={settings()} />,
+    );
+    expect(drawn(container, SUN).length).toBeGreaterThan(0);
+  });
+
+  test("the sun is hidden when the station's solar reading says the sky is dark", () => {
+    const { container } = render(
+      <AgentPanel agent={null} weather={weather(0, 5, 0)} location={place()} settings={settings()} />,
+    );
+    expect(drawn(container, SUN)).toHaveLength(0);
+  });
+
+  test("without a location Open-Meteo decides", () => {
+    const { container } = render(<AgentPanel agent={null} weather={weather(3, 5, clearSky())} settings={settings()} />);
+    expect(drawn(container, SUN)).toHaveLength(0);
+  });
+
+  const trunkPositions = (container: HTMLElement) =>
+    Array.from(drawn(container, TRUNK), (r) => `${r.getAttribute("x")},${r.getAttribute("y")}`).join(" ");
+
+  test("the tree in the window sways in a strong wind", () => {
+    const { container } = render(<AgentPanel agent={null} weather={weather(0, 70)} settings={settings()} />);
+    const seen = new Set<string>();
+    for (let i = 0; i < 20; i++) {
+      seen.add(trunkPositions(container));
+      advance(200);
+    }
+    expect(seen.size).toBeGreaterThan(1);
+  });
+
+  test("the tree in the window stands still in calm air", () => {
+    const { container } = render(<AgentPanel agent={null} weather={weather(0, 2)} settings={settings()} />);
+    const seen = new Set<string>();
+    for (let i = 0; i < 20; i++) {
+      seen.add(trunkPositions(container));
+      advance(200);
+    }
+    expect(seen.size).toBe(1);
+    expect(drawn(container, TRUNK).length).toBeGreaterThan(0);
   });
 });

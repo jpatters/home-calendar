@@ -1,6 +1,7 @@
 // Ziggy's room, drawn as a list of pixel rectangles in a ROOM_W x ROOM_H grid.
-// The window shows the sky and weather; precipitation animates with `tick`.
-import type { Biscuit, Conditions, Sky } from "../scene";
+// The window shows the sky and weather, and a tree outside that sways with the
+// wind; precipitation and the tree animate with `tick`.
+import type { Biscuit, Conditions, Sky, Wind } from "../scene";
 
 export const ROOM_W = 112;
 export const ROOM_H = 72;
@@ -36,6 +37,10 @@ export interface Rect {
 export interface RoomInput {
   sky: Sky;
   conditions: Conditions;
+  /** How hard the wind blows; the tree outside the window sways with it. */
+  wind: Wind;
+  /** The tree outside the window has leaves; without them its branches are bare. */
+  leaves: boolean;
   biscuit: Biscuit;
   tick: number;
   blanket: string;
@@ -70,6 +75,22 @@ const OVERCAST_GREY = "#8d939e";
 /** Conditions that hide the sun, moon and stars behind cloud. */
 const COVERED = new Set<Conditions>(["overcast", "rain", "snow", "fog", "thunder"]);
 
+// The tree outside the window, one string per pixel row from the top of its
+// crown to its foot: T trunk or branch, L leaf, l a lighter leaf. Its crown's
+// left edge is at TREE_X and its foot is on the sill.
+const TREE_X = 29;
+const TREE_COLORS: Record<string, string> = { T: "#6b4528", L: "#4a9d52", l: "#6cc16f" };
+const TRUNK_ROWS = Array<string>(7).fill("...TT...");
+const LEAFY_TREE = ["..LLLL..", ".LlLLLL.", "LLLLLlLL", "LLlLLLLL", ".LLLLLL.", ...TRUNK_ROWS];
+const BARE_TREE = ["T..TT..T", ".T.TT.T.", "..TTTT..", "...TT...", "...TT...", ...TRUNK_ROWS];
+/** How far the top of the tree swings to each side, in pixels, and how many ticks one swing takes. */
+const TREE_SWAY: Record<Wind, { amplitude: number; period: number }> = {
+  calm: { amplitude: 0, period: 1 },
+  breeze: { amplitude: 1, period: 40 },
+  windy: { amplitude: 2, period: 20 },
+  strong: { amplitude: 3, period: 8 },
+};
+
 function seeded(seed: number): () => number {
   let s = seed;
   return () => (s = (s * 16807) % 2147483647) / 2147483647;
@@ -101,7 +122,7 @@ export function dimPalette(palette: Record<string, string>): Record<string, stri
   return Object.fromEntries(Object.entries(palette).map(([key, colour]) => [key, mix(colour, DARK_TINT, ZIGGY_DIM)]));
 }
 
-export function roomRects({ sky, conditions, biscuit, tick, blanket, easel, dark }: RoomInput): Rect[] {
+export function roomRects({ sky, conditions, wind, leaves, biscuit, tick, blanket, easel, dark }: RoomInput): Rect[] {
   const out: Rect[] = [];
   const px = (x: number, y: number, w: number, h: number, fill: string, opacity?: number) =>
     out.push({ x, y, w, h, fill: dark ? mix(fill, DARK_TINT, ROOM_DIM) : fill, opacity });
@@ -160,6 +181,20 @@ export function roomRects({ sky, conditions, biscuit, tick, blanket, easel, dark
       cloud(16, 15, fill);
     }
   }
+
+  // window: the tree outside, in front of the sky and clouds and behind the
+  // precipitation. Each row is shifted in proportion to its height, so the foot
+  // stays put while the top swings.
+  const tree = leaves ? LEAFY_TREE : BARE_TREE;
+  const { amplitude, period } = TREE_SWAY[wind];
+  const swing = amplitude * Math.sin((2 * Math.PI * tick) / period);
+  tree.forEach((row, r) => {
+    const lean = Math.round((swing * (tree.length - 1 - r)) / (tree.length - 1));
+    for (const run of row.matchAll(/(.)\1*/g)) {
+      if (run[1] !== ".") wpx(TREE_X + lean + run.index, y + h - tree.length + r, run[0].length, 1, TREE_COLORS[run[1]]);
+    }
+  });
+
   if (conditions === "rain" || conditions === "thunder") {
     for (const [dx0, dy0, speed] of DROPS) {
       const dy = (dy0 + tick * 2.2 * speed) % (h - 5);
