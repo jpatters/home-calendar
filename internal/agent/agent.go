@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"os"
 	"strings"
 	"sync"
 	"time"
@@ -739,22 +738,20 @@ func (a *Agent) webSearch() responses.ToolUnionParam {
 	}}
 }
 
-// zoneName is loc's IANA name. time.Local is named "Local" whatever zone it
-// holds, so for it TZ is named, when it is one. When TZ is empty the server
-// loads time.Local from the weather location's zone, which is named. ""
-// means the zone isn't known.
+// zoneName is loc's IANA name, or "" when it has none. Go names time.Local
+// after TZ when that is a zone name, so that is already right; "Local" (TZ
+// unset) and a path to a zone file (TZ=/usr/share/zoneinfo/...) are not zones
+// OpenAI knows. When TZ is empty the server loads time.Local from the weather
+// location's zone, which is named.
 func zoneName(loc *time.Location) string {
-	if name := loc.String(); name != "Local" {
-		return name
-	}
-	zone := strings.TrimPrefix(os.Getenv("TZ"), ":")
-	if zone == "" || zone == "Local" {
+	name := loc.String()
+	if name == "Local" {
 		return ""
 	}
-	if _, err := time.LoadLocation(zone); err != nil {
+	if _, err := time.LoadLocation(name); err != nil {
 		return ""
 	}
-	return zone
+	return name
 }
 
 // followedTeams names the teams the scores widgets follow.
