@@ -193,42 +193,77 @@ func (f *Fetcher) loopEcowitt(ctx context.Context, w types.Weather) {
 	}
 }
 
+// maxEcowittBodyBytes caps how much of a gateway response is read.
+const maxEcowittBodyBytes = 1 << 20
+
 func (f *Fetcher) fetchEcowitt(ctx context.Context, w types.Weather) {
 	if w.EcowittURL == "" {
 		return
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, w.EcowittURL, nil)
-	if err != nil {
-		log.Printf("ecowitt: %v", err)
-		return
-	}
-	resp, err := f.client.Do(req)
-	if err != nil {
-		log.Printf("ecowitt: %v", err)
-		return
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		log.Printf("ecowitt: http %d", resp.StatusCode)
-		return
-	}
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		log.Printf("ecowitt: read body: %v", err)
-		return
-	}
-	reading, err := parseEcowittLiveData(body)
-	if err != nil {
-		log.Printf("ecowitt: %v", err)
-		return
-	}
-	if !reading.HasOutdoor && !reading.HasIndoor {
-		log.Printf("ecowitt: response had no recognised sensor blocks")
+	reading, ok := f.readEcowitt(ctx, w.EcowittURL)
+	if !ok {
+		f.expireEcowitt(w)
 		return
 	}
 	f.mu.Lock()
 	f.ecowittReading = &reading
 	f.ecowittUpdatedAt = time.Now()
+	merged := f.mergedLocked(w)
+	f.snapshot = merged
+	f.mu.Unlock()
+	if merged != nil && f.onUpdate != nil {
+		f.onUpdate(merged)
+	}
+}
+
+// readEcowitt polls the gateway once. It reports false and logs the cause
+// when the gateway gives no usable reading.
+func (f *Fetcher) readEcowitt(ctx context.Context, gatewayURL string) (EcowittReading, bool) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, gatewayURL, nil)
+	if err != nil {
+		log.Printf("ecowitt: %v", err)
+		return EcowittReading{}, false
+	}
+	resp, err := f.client.Do(req)
+	if err != nil {
+		log.Printf("ecowitt: %v", err)
+		return EcowittReading{}, false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		log.Printf("ecowitt: http %d", resp.StatusCode)
+		return EcowittReading{}, false
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxEcowittBodyBytes+1))
+	if err != nil {
+		log.Printf("ecowitt: read body: %v", err)
+		return EcowittReading{}, false
+	}
+	if len(body) > maxEcowittBodyBytes {
+		log.Printf("ecowitt: response larger than %d bytes", maxEcowittBodyBytes)
+		return EcowittReading{}, false
+	}
+	reading, err := parseEcowittLiveData(body)
+	if err != nil {
+		log.Printf("ecowitt: %v", err)
+		return EcowittReading{}, false
+	}
+	if !reading.HasOutdoor && !reading.HasIndoor {
+		log.Printf("ecowitt: response had no recognised sensor blocks")
+		return EcowittReading{}, false
+	}
+	return reading, true
+}
+
+// expireEcowitt discards a cached reading older than ecowittMaxAge and
+// broadcasts the plain Open-Meteo snapshot in its place.
+func (f *Fetcher) expireEcowitt(w types.Weather) {
+	f.mu.Lock()
+	if f.ecowittReading == nil || time.Since(f.ecowittUpdatedAt) <= ecowittMaxAge {
+		f.mu.Unlock()
+		return
+	}
+	f.ecowittReading = nil
 	merged := f.mergedLocked(w)
 	f.snapshot = merged
 	f.mu.Unlock()
@@ -245,7 +280,7 @@ func (f *Fetcher) mergedLocked(w types.Weather) *types.WeatherSnapshot {
 	}
 	base := *f.openMeteoSnap
 	base.Daily = append([]types.WeatherDaily(nil), f.openMeteoSnap.Daily...)
-	if f.ecowittReading == nil {
+	if f.ecowittReading == nil || time.Since(f.ecowittUpdatedAt) > ecowittMaxAge {
 		return &base
 	}
 	return mergeEcowitt(&base, *f.ecowittReading, f.ecowittUpdatedAt, w.Units)

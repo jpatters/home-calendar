@@ -496,6 +496,21 @@ func TestGetWeatherReturnsConditionsAndForecast(t *testing.T) {
 	}
 }
 
+func TestGetWeatherDescriptionSaysWhatTheStationBlockIs(t *testing.T) {
+	var desc string
+	for _, tool := range tools.All(baseDeps(t)) {
+		if tool.Name() == "get_weather" {
+			desc = tool.Description()
+		}
+	}
+
+	for _, want := range []string{"station", "own weather station"} {
+		if !strings.Contains(desc, want) {
+			t.Errorf("description %q should contain %q", desc, want)
+		}
+	}
+}
+
 func TestGetWeatherExplainsWhenNotSetUp(t *testing.T) {
 	d := baseDeps(t)
 	d.Weather = staticWeather{nil}

@@ -265,3 +265,59 @@ func TestParseLiveData_AllDashesDoesNotFlipHasOutdoor(t *testing.T) {
 		t.Errorf("HasOutdoor = true with all dashes, want false")
 	}
 }
+
+func TestParseLiveData_ZeroRainRateIsAReading(t *testing.T) {
+	body := `{"rain": [{"id": "0x0E", "val": "0.0 mm/Hr"}]}`
+	r, err := parseEcowittLiveData([]byte(body))
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if !r.HasRain {
+		t.Errorf("HasRain = false for a rain rate of 0.0 mm/Hr, want true")
+	}
+}
+
+func TestParseLiveData_MissingRainRateIsNotAReading(t *testing.T) {
+	cases := map[string]string{
+		"no rain block":      `{"common_list": [{"id": "0x02", "val": "6.3", "unit": "C"}]}`,
+		"rain rate offline":  `{"rain": [{"id": "0x0E", "val": "--"}, {"id": "0x10", "val": "2.5 mm"}]}`,
+		"rain rate empty":    `{"rain": [{"id": "0x0E", "val": ""}]}`,
+		"no rain rate entry": `{"rain": [{"id": "0x10", "val": "2.5 mm"}]}`,
+	}
+	for name, body := range cases {
+		t.Run(name, func(t *testing.T) {
+			r, err := parseEcowittLiveData([]byte(body))
+			if err != nil {
+				t.Fatalf("parse: %v", err)
+			}
+			if r.HasRain {
+				t.Errorf("HasRain = true without a parsable rain rate, want false")
+			}
+		})
+	}
+}
+
+func TestParseLiveData_SolarOnlyUsedWhenInWattsPerSquareMetre(t *testing.T) {
+	cases := []struct {
+		name string
+		val  string
+		want float64
+	}{
+		{"W/m2", "13.40 W/m2", 13.40},
+		{"lowercase w/m2", "13.40 w/m2", 13.40},
+		{"W/m squared sign", "13.40 W/m²", 13.40},
+		{"klux", "1.34 klux", 0},
+		{"foot-candles", "124.5 fc", 0},
+		{"no unit", "13.40", 0},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			body := `{"common_list": [{"id": "0x15", "val": "` + c.val + `"}]}`
+			r, err := parseEcowittLiveData([]byte(body))
+			if err != nil {
+				t.Fatalf("parse: %v", err)
+			}
+			approxEqual(t, "SolarWM2", r.SolarWM2, c.want, 0.0001)
+		})
+	}
+}

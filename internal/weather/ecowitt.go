@@ -14,6 +14,10 @@ import (
 // Exposed as a package var so tests can shorten it.
 var ecowittInterval = 60 * time.Second
 
+// ecowittMaxAge is how old a gateway reading may be before it is ignored.
+// Exposed as a package var so tests can shorten it.
+var ecowittMaxAge = 5 * time.Minute
+
 type EcowittReading struct {
 	HasOutdoor     bool
 	TemperatureC   float64
@@ -21,6 +25,7 @@ type EcowittReading struct {
 	WindMS         float64
 	WindGustMS     float64
 	WindDirection  int
+	HasRain        bool
 	RainRateMMH    float64
 	RainEventMM    float64
 	RainDailyMM    float64
@@ -89,7 +94,7 @@ func parseEcowittLiveData(body []byte) (EcowittReading, error) {
 				r.WindGustMS = n
 			}
 		case "0x15":
-			if n, _, ok := parseFloatWithUnitOK(item.Val); ok {
+			if n, ok := parseSolarWM2(item.Val, item.Unit); ok {
 				r.SolarWM2 = n
 			}
 		}
@@ -97,6 +102,9 @@ func parseEcowittLiveData(body []byte) (EcowittReading, error) {
 	for _, item := range raw.Rain {
 		switch strings.ToLower(item.ID) {
 		case "0x0e":
+			if _, _, ok := parseFloatWithUnitOK(item.Val); ok {
+				r.HasRain = true
+			}
 			r.RainRateMMH = parseRainMM(item.Val)
 		case "0x0d":
 			r.RainEventMM = parseRainMM(item.Val)
@@ -199,6 +207,24 @@ func parseWindMSOK(val string) (float64, bool) {
 	}
 }
 
+// parseSolarWM2 returns the solar reading only when the gateway reports it in
+// W/m². Other units (klux, fc) are not converted.
+func parseSolarWM2(val, unit string) (float64, bool) {
+	n, suffix, ok := parseFloatWithUnitOK(val)
+	if !ok {
+		return 0, false
+	}
+	u := strings.TrimSpace(unit)
+	if u == "" {
+		u = suffix
+	}
+	switch strings.ToLower(u) {
+	case "w/m2", "w/m²":
+		return n, true
+	}
+	return 0, false
+}
+
 func parseRainMM(val string) float64 {
 	n, unit, ok := parseFloatWithUnitOK(val)
 	if !ok {
@@ -260,6 +286,7 @@ func mergeEcowitt(s *types.WeatherSnapshot, r EcowittReading, updatedAt time.Tim
 		UpdatedAt:      updatedAt,
 		HasOutdoor:     r.HasOutdoor,
 		HasIndoor:      r.HasIndoor,
+		HasRain:        r.HasRain,
 		IndoorHumidity: r.IndoorHumidity,
 		PressureHPa:    r.PressureHPa,
 		WindDirection:  r.WindDirection,

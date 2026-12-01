@@ -472,6 +472,193 @@ func TestFetcherEcowittFailureLeavesOpenMeteoSnapshotIntact(t *testing.T) {
 	}
 }
 
+// newGatewayFetcher returns a Fetcher wired to a test server whose Ecowitt
+// endpoint answers with body while the returned flag is false and with an
+// HTTP 500 while the flag is true. It also returns the channel on which the
+// fetcher broadcasts snapshots.
+func newGatewayFetcher(t *testing.T, body func() string) (*Fetcher, *atomic.Bool, string, chan *types.WeatherSnapshot) {
+	t.Helper()
+	var down atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/v1/forecast"):
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(openMeteoSampleBody))
+		case strings.HasPrefix(r.URL.Path, "/get_livedata_info"):
+			if down.Load() {
+				http.Error(w, "gateway offline", http.StatusInternalServerError)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(body()))
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	updates := make(chan *types.WeatherSnapshot, 256)
+	f := New(func(s *types.WeatherSnapshot) {
+		select {
+		case updates <- s:
+		default:
+		}
+	})
+	f.client.Transport = &hostRewriter{target: srv.URL}
+	return f, &down, srv.URL + "/get_livedata_info", updates
+}
+
+func shortenEcowittTimings(t *testing.T, interval, maxAge time.Duration) {
+	t.Helper()
+	prevInterval, prevMaxAge := ecowittInterval, ecowittMaxAge
+	ecowittInterval, ecowittMaxAge = interval, maxAge
+	t.Cleanup(func() { ecowittInterval, ecowittMaxAge = prevInterval, prevMaxAge })
+}
+
+func TestFetcherDropsStationWhenGatewayStopsAnswering(t *testing.T) {
+	f, down, ecowittURL, updates := newGatewayFetcher(t, func() string { return ecowittSampleBody })
+	shortenEcowittTimings(t, 20*time.Millisecond, 150*time.Millisecond)
+	w := types.Weather{Latitude: 43.65, Longitude: -79.38, Units: "metric", EcowittURL: ecowittURL}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	f.Start(ctx, w, time.Hour)
+	defer f.Stop()
+
+	if !waitFor(func() bool {
+		s := f.Snapshot()
+		return s != nil && s.Station != nil
+	}, 2*time.Second) {
+		t.Fatalf("timed out waiting for ecowitt overlay")
+	}
+
+	down.Store(true)
+	// Discard what was broadcast while the gateway was still answering.
+	for len(updates) > 0 {
+		<-updates
+	}
+
+	if !waitFor(func() bool {
+		s := f.Snapshot()
+		return s != nil && s.Station == nil
+	}, 2*time.Second) {
+		t.Fatalf("station reading older than ecowittMaxAge is still on the snapshot")
+	}
+	snap := f.Snapshot()
+	if snap.Current.TemperatureC != 14.2 {
+		t.Errorf("Current.TemperatureC = %v, want 14.2 (plain open-meteo value once the reading is stale)", snap.Current.TemperatureC)
+	}
+	if snap.Current.Humidity != 60 {
+		t.Errorf("Current.Humidity = %d, want 60 (plain open-meteo value once the reading is stale)", snap.Current.Humidity)
+	}
+
+	// Displays are told without waiting for the next Open-Meteo poll (1h here).
+	var sawPlain bool
+	for len(updates) > 0 {
+		if s := <-updates; s != nil && s.Station == nil && s.Current.TemperatureC == 14.2 {
+			sawPlain = true
+		}
+	}
+	if !sawPlain {
+		t.Errorf("no broadcast of the plain open-meteo snapshot after the reading went stale")
+	}
+}
+
+func TestFetcherRestoresStationWhenGatewayAnswersAgain(t *testing.T) {
+	f, down, ecowittURL, _ := newGatewayFetcher(t, func() string { return ecowittSampleBody })
+	shortenEcowittTimings(t, 20*time.Millisecond, 150*time.Millisecond)
+	w := types.Weather{Latitude: 43.65, Longitude: -79.38, Units: "metric", EcowittURL: ecowittURL}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	f.Start(ctx, w, time.Hour)
+	defer f.Stop()
+
+	if !waitFor(func() bool { s := f.Snapshot(); return s != nil && s.Station != nil }, 2*time.Second) {
+		t.Fatalf("timed out waiting for ecowitt overlay")
+	}
+	down.Store(true)
+	if !waitFor(func() bool { s := f.Snapshot(); return s != nil && s.Station == nil }, 2*time.Second) {
+		t.Fatalf("station was not dropped while the gateway was down")
+	}
+	down.Store(false)
+	if !waitFor(func() bool { s := f.Snapshot(); return s != nil && s.Station != nil }, 2*time.Second) {
+		t.Fatalf("station did not come back after the gateway answered again")
+	}
+	if got := f.Snapshot().Current.TemperatureC; got != 6.3 {
+		t.Errorf("Current.TemperatureC = %v, want 6.3 (ecowitt)", got)
+	}
+}
+
+func TestFetcherKeepsStationWhileReadingIsFresh(t *testing.T) {
+	f, down, ecowittURL, _ := newGatewayFetcher(t, func() string { return ecowittSampleBody })
+	shortenEcowittTimings(t, 20*time.Millisecond, time.Hour)
+	w := types.Weather{Latitude: 43.65, Longitude: -79.38, Units: "metric", EcowittURL: ecowittURL}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	f.Start(ctx, w, time.Hour)
+	defer f.Stop()
+
+	if !waitFor(func() bool { s := f.Snapshot(); return s != nil && s.Station != nil }, 2*time.Second) {
+		t.Fatalf("timed out waiting for ecowitt overlay")
+	}
+	down.Store(true)
+	time.Sleep(150 * time.Millisecond)
+	if s := f.Snapshot(); s.Station == nil {
+		t.Errorf("station dropped after a failed poll although the reading is younger than ecowittMaxAge")
+	}
+}
+
+func TestFetcherStationReportsRainRateReading(t *testing.T) {
+	cases := []struct {
+		name    string
+		body    string
+		hasRain bool
+	}{
+		{"zero rate", `{"common_list": [{"id": "0x02", "val": "6.3", "unit": "C"}], "rain": [{"id": "0x0E", "val": "0.0 mm/Hr"}]}`, true},
+		{"no rain block", `{"common_list": [{"id": "0x02", "val": "6.3", "unit": "C"}]}`, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f, _, ecowittURL, _ := newGatewayFetcher(t, func() string { return c.body })
+			shortenEcowittTimings(t, 20*time.Millisecond, time.Hour)
+			w := types.Weather{Latitude: 43.65, Longitude: -79.38, Units: "metric", EcowittURL: ecowittURL}
+
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			f.Start(ctx, w, time.Hour)
+			defer f.Stop()
+
+			if !waitFor(func() bool { s := f.Snapshot(); return s != nil && s.Station != nil }, 2*time.Second) {
+				t.Fatalf("timed out waiting for ecowitt overlay")
+			}
+			if got := f.Snapshot().Station.HasRain; got != c.hasRain {
+				t.Errorf("Station.HasRain = %v, want %v", got, c.hasRain)
+			}
+		})
+	}
+}
+
+func TestFetcherIgnoresOversizedGatewayResponse(t *testing.T) {
+	// A valid reading that sits behind more than 1 MB of other data.
+	padded := `{"padding": "` + strings.Repeat("a", 2<<20) + `", ` + strings.TrimPrefix(ecowittSampleBody, "{")
+	f, _, ecowittURL, _ := newGatewayFetcher(t, func() string { return padded })
+	shortenEcowittTimings(t, 20*time.Millisecond, time.Hour)
+	w := types.Weather{Latitude: 43.65, Longitude: -79.38, Units: "metric", EcowittURL: ecowittURL}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	f.Start(ctx, w, time.Hour)
+	defer f.Stop()
+
+	if !waitFor(func() bool { return f.Snapshot() != nil }, 2*time.Second) {
+		t.Fatalf("snapshot never populated")
+	}
+	time.Sleep(200 * time.Millisecond)
+	if s := f.Snapshot(); s.Station != nil {
+		t.Errorf("Station present although the gateway response was larger than 1 MB")
+	}
+}
+
 func waitFor(cond func() bool, budget time.Duration) bool {
 	deadline := time.Now().Add(budget)
 	for time.Now().Before(deadline) {

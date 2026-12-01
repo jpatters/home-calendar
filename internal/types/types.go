@@ -214,6 +214,7 @@ type WeatherStation struct {
 	WindGust       float64   `json:"windGust"`
 	WindDirection  int       `json:"windDirection"`
 	SolarWM2       float64   `json:"solarWM2"`
+	HasRain        bool      `json:"hasRain"`
 	RainRate       float64   `json:"rainRate"`
 	RainEvent      float64   `json:"rainEvent"`
 	RainDaily      float64   `json:"rainDaily"`
