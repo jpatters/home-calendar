@@ -173,10 +173,27 @@ func TestWatcherSaysItLostTheConnectionThenReconnectsWithTheCurrentState(t *test
 }
 
 func TestWatcherKeepsTryingWhileHomeAssistantIsUnreachableAndSaysNothing(t *testing.T) {
-	ha := hatest.New(t, lights(), nil, nil)
-	w, updates := watching(t, ha, "a-token-it-rejects", "light.kitchen")
+	var mu sync.Mutex
+	requests := 0
+	down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		requests++
+		mu.Unlock()
+		http.Error(w, "down", http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(down.Close)
+	updates := make(chan update, 64)
+	w := homeassistant.NewWatcher(homeassistant.WatcherOptions{
+		OnChange: func(states map[string]string, connected bool) {
+			updates <- update{states: states, connected: connected}
+		},
+		RetryMin: time.Millisecond,
+		RetryMax: 5 * time.Millisecond,
+	})
+	w.Start(context.Background(), homeassistant.New(down.URL, hatest.Token), []string{"light.kitchen"})
+	t.Cleanup(w.Stop)
 
-	eventually(t, "a second attempt", func() bool { return ha.Attempts() >= 2 })
+	eventually(t, "a second attempt", func() bool { mu.Lock(); defer mu.Unlock(); return requests >= 2 })
 	noUpdate(t, updates)
 	done := make(chan struct{})
 	go func() { w.Stop(); close(done) }()
@@ -184,6 +201,54 @@ func TestWatcherKeepsTryingWhileHomeAssistantIsUnreachableAndSaysNothing(t *test
 	case <-done:
 	case <-time.After(waitFor):
 		t.Fatal("Stop didn't return while the watcher was retrying")
+	}
+}
+
+func TestWatcherTriesOnceWhenTheTokenIsRejectedAndSaysTheStateIsUnknown(t *testing.T) {
+	ha := hatest.New(t, lights(), nil, nil)
+	_, updates := watching(t, ha, "a-token-it-rejects", "light.kitchen")
+
+	got := next(t, updates)
+	if got.connected || got.states != nil {
+		t.Errorf("update = %+v, want unknown state (nil, not connected)", got)
+	}
+	// The retry delay is a millisecond, so a watcher that kept trying would
+	// have made many more attempts in this time.
+	time.Sleep(100 * time.Millisecond)
+	if n := ha.Attempts(); n != 1 {
+		t.Errorf("login attempts after a rejected token = %d, want 1", n)
+	}
+	noUpdate(t, updates)
+}
+
+func TestWatcherStartedAgainWithAGoodTokenWorksAfterGivingUpOnABadOne(t *testing.T) {
+	ha := hatest.New(t, lights(), nil, nil)
+	w, updates := watching(t, ha, "a-token-it-rejects", "light.kitchen")
+	next(t, updates)
+	eventually(t, "the one attempt", func() bool { return ha.Attempts() == 1 })
+
+	w.Start(context.Background(), homeassistant.New(ha.URL, hatest.Token), []string{"light.kitchen"})
+	t.Cleanup(w.Stop)
+
+	got := nextWhere(t, updates, func(u update) bool { return u.connected })
+	if !reflect.DeepEqual(got.states, map[string]string{"light.kitchen": "on"}) {
+		t.Errorf("update after the restart = %+v", got)
+	}
+	w.Stop()
+	eventually(t, "Home Assistant to see the connection close", func() bool { return ha.Subscribers() == 0 })
+}
+
+func TestWatcherStopsAfterGivingUpOnABadToken(t *testing.T) {
+	ha := hatest.New(t, lights(), nil, nil)
+	w, updates := watching(t, ha, "a-token-it-rejects", "light.kitchen")
+	next(t, updates)
+
+	done := make(chan struct{})
+	go func() { w.Stop(); w.Stop(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(waitFor):
+		t.Fatal("Stop didn't return after the watcher gave up")
 	}
 }
 

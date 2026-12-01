@@ -102,7 +102,9 @@ func (w *Watcher) stop() {
 
 // run connects and watches, again and again with a growing wait, until ctx
 // ends. A lost connection is expected, not exceptional, so each one is logged
-// and retried.
+// and retried. A rejected token is not retried: repeated failed logins can get
+// the server's address banned, so run reports the state as unknown and returns,
+// and the watch stays idle until Start is called again.
 func (w *Watcher) run(ctx context.Context, c *Client, ids []string) {
 	delay := w.opts.RetryMin
 	up := false
@@ -113,6 +115,11 @@ func (w *Watcher) run(ctx context.Context, c *Client, ids []string) {
 			w.opts.OnChange(states, true)
 		})
 		if ctx.Err() != nil {
+			return
+		}
+		if errors.Is(err, ErrBadToken) {
+			log.Printf("homeassistant: watching %v: %v; not trying again until restarted", ids, err)
+			w.opts.OnChange(nil, false)
 			return
 		}
 		log.Printf("homeassistant: watching %v: %v", ids, err)
