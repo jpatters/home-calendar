@@ -110,6 +110,68 @@ func TestOutfitMatchesTheDisplaysRules(t *testing.T) {
 	}
 }
 
+func TestNoJerseyWithoutAUsableFollowedTeamGame(t *testing.T) {
+	zone := fixtureZone(t)
+	now := time.Date(2026, 3, 20, 12, 0, 0, 0, zone)
+	yesterday := now.AddDate(0, 0, -1)
+	cfg := types.Config{
+		Hockey:   types.Hockey{Enabled: true, TeamAbbr: "TOR", TeamName: "Toronto Maple Leafs"},
+		Baseball: types.Baseball{Enabled: true, TeamID: 141, TeamAbbr: "TOR", TeamName: "Toronto Blue Jays"},
+	}
+	hockey := func(mod func(*types.HockeySnapshot)) *types.HockeySnapshot {
+		s := &types.HockeySnapshot{TeamAbbr: "TOR", TeamName: "Toronto Maple Leafs",
+			LatestGame: &types.HockeyGame{GameTime: yesterday, IsFinal: true, TeamScore: 4, OpponentScore: 2}}
+		mod(s)
+		return s
+	}
+	baseball := func(mod func(*types.BaseballSnapshot)) *types.BaseballSnapshot {
+		s := &types.BaseballSnapshot{TeamID: 141, TeamAbbr: "TOR", TeamName: "Toronto Blue Jays",
+			LatestGame: &types.BaseballGame{GameTime: yesterday, IsFinal: true, TeamScore: 4, OpponentScore: 2}}
+		mod(s)
+		return s
+	}
+
+	// Without a difference, yesterday's wins give a jersey, so each case
+	// below loses it only because of its one difference.
+	control := agent.FollowedGames(cfg, hockey(func(*types.HockeySnapshot) {}), baseball(func(*types.BaseballSnapshot) {}))
+	if got := agent.OutfitAt(now, "22:00", "07:00", control); got != "jersey" {
+		t.Fatalf("control: OutfitAt = %q, want jersey", got)
+	}
+
+	noTeam := cfg
+	noTeam.Hockey.TeamAbbr = ""
+	noTeam.Baseball.TeamID = 0
+
+	tests := []struct {
+		name     string
+		cfg      types.Config
+		hockey   *types.HockeySnapshot
+		baseball *types.BaseballSnapshot
+	}{
+		{"a snapshot with no latest game", cfg,
+			hockey(func(s *types.HockeySnapshot) { s.LatestGame = nil }),
+			baseball(func(s *types.BaseballSnapshot) { s.LatestGame = nil })},
+		{"a snapshot of another team", cfg,
+			hockey(func(s *types.HockeySnapshot) { s.TeamAbbr = "MTL" }),
+			baseball(func(s *types.BaseballSnapshot) { s.TeamID = 110 })},
+		{"an enabled widget with no team", noTeam,
+			hockey(func(s *types.HockeySnapshot) { s.TeamAbbr = "" }),
+			baseball(func(s *types.BaseballSnapshot) { s.TeamID = 0 })},
+		{"no snapshot", cfg, nil, nil},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			games := agent.FollowedGames(tc.cfg, tc.hockey, tc.baseball)
+			if len(games) != 0 {
+				t.Errorf("FollowedGames = %+v, want none", games)
+			}
+			if got := agent.OutfitAt(now, "22:00", "07:00", games); got != "spring" {
+				t.Errorf("OutfitAt = %q, want spring", got)
+			}
+		})
+	}
+}
+
 func TestEveryOutfitHasADescription(t *testing.T) {
 	seen := map[string]bool{}
 	for _, tc := range outfitCases(t) {

@@ -144,6 +144,70 @@ describe("sceneFor outfit", () => {
   });
 });
 
+describe("no jersey without a usable followed team game", () => {
+  const now = at(2026, 3, 20);
+  const yesterday = at(2026, 3, 19).toISOString();
+  const game = {
+    gameTime: yesterday,
+    opponent: "Opponents",
+    opponentAbbr: "OPP",
+    homeAway: "home" as const,
+    status: "FINAL",
+    isFinal: true,
+    teamScore: 4,
+    opponentScore: 2,
+  };
+  const config = {
+    hockey: { enabled: true, teamAbbr: "TOR", teamName: "Toronto Maple Leafs" },
+    baseball: { enabled: true, teamId: 141, teamName: "Toronto Blue Jays", teamAbbr: "TOR" },
+  };
+  const hockey = (over: Partial<HockeySnapshot> = {}): HockeySnapshot => ({
+    updatedAt: yesterday,
+    teamAbbr: "TOR",
+    teamName: "Toronto Maple Leafs",
+    liveGame: null,
+    nextGame: null,
+    latestGame: { ...game, gameType: 2 },
+    ...over,
+  });
+  const baseball = (over: Partial<BaseballSnapshot> = {}): BaseballSnapshot => ({
+    updatedAt: yesterday,
+    teamId: 141,
+    teamAbbr: "TOR",
+    teamName: "Toronto Blue Jays",
+    liveGame: null,
+    nextGame: null,
+    latestGame: { ...game, gameType: "R" },
+    ...over,
+  });
+
+  test("control: yesterday's wins give a jersey", () => {
+    const scene = sceneFor(input({ now, teamGames: followedGames(hockey(), baseball(), config) }));
+    expect(scene.outfit).toBe("jersey");
+  });
+
+  test.each([
+    ["a snapshot with no latest game", config, hockey({ latestGame: null }), baseball({ latestGame: null })],
+    ["a snapshot of another team", config, hockey({ teamAbbr: "MTL" }), baseball({ teamId: 110 })],
+    [
+      "an enabled widget with no team",
+      {
+        hockey: { ...config.hockey, teamAbbr: "" },
+        baseball: { ...config.baseball, teamId: 0 },
+      },
+      hockey({ teamAbbr: "" }),
+      baseball({ teamId: 0 }),
+    ],
+    ["no snapshot", config, null, null],
+  ])("%s", (_name, cfg, h, b) => {
+    const games = followedGames(h, b, cfg);
+    expect(games).toEqual([]);
+    const scene = sceneFor(input({ now, teamGames: games }));
+    expect(scene.outfit).toBe("spring");
+    expect(scene.jersey).toBeUndefined();
+  });
+});
+
 describe("sceneFor pose", () => {
   test.each([
     ["idle while pottering about", "idle", at(2026, 7, 15, 8, 6), "idle"],
