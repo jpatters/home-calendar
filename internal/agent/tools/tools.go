@@ -72,12 +72,20 @@ type Deps struct {
 	Lists ListsControl
 	// Screen, when set, is the card shown on the wall display.
 	Screen Screen
+	// Diary, when set, is Ziggy's diary, which get_diary reads.
+	Diary DiaryStore
+	// Hobbies, when set, returns the hobbies Ziggy invented, which name what
+	// he did today.
+	Hobbies func() []types.InventedHobby
+	// Now is the clock for what he did today; nil means time.Now.
+	Now func() time.Time
 }
 
 // All returns every tool, in the order they are offered to the model. The
 // calendar write tools are left out when there is no Google client, and the
 // list tools when Reminders isn't connected, and the screen tools when there
-// is no screen, so the model never offers changes it cannot make.
+// is no screen, so the model never offers changes it cannot make; get_diary is
+// left out when there is no diary.
 func All(d Deps) []agent.Tool {
 	if d.Location == nil {
 		d.Location = time.Local
@@ -113,6 +121,9 @@ func All(d Deps) []agent.Tool {
 	if d.Screen != nil {
 		all = append(all, showOnScreen(d), closeScreen(d))
 	}
+	if d.Diary != nil {
+		all = append(all, getDiary(d))
+	}
 	return append(all, RunCode(lookups(all), runCodeTimeout))
 }
 
@@ -120,7 +131,7 @@ func All(d Deps) []agent.Tool {
 // run_code may call.
 var readOnly = map[string]bool{
 	"list_events": true, "get_scores": true, "get_weather": true, "get_tides": true, "get_hot_tub": true,
-	"get_pool": true, "list_devices": true, "get_lists": true,
+	"get_pool": true, "list_devices": true, "get_lists": true, "get_diary": true,
 }
 
 func lookups(all []agent.Tool) []agent.Tool {
