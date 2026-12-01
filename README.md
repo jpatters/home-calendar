@@ -380,7 +380,7 @@ assigns IDs, and triggers an immediate refresh.
 | GET/POST   | `/api/agent/memories`     | List Ziggy's memories (`{"memories": [...]}`) or add one (`{"text": "..."}`) |
 | PUT/DELETE | `/api/agent/memories/{id}` | Edit (`{"text": "..."}`) or delete a memory |
 | POST   | `/api/voices/heard`           | From voiceprint: one hearing (`{"embedding": [...], "seconds": 2.1, "wav": "<base64>"}`, at most 2 MiB) |
-| GET    | `/api/voices`                 | The voices Ziggy has learned (`{"voices": [{"id","name","heard","firstHeard","lastHeard","clips"}]}`), most recently heard first |
+| GET    | `/api/voices`                 | The voices Ziggy has learned (`{"voices": [{"id","name","heard","firstHeard","lastHeard","clips","calendars"}]}`), most recently heard first |
 | PUT/DELETE | `/api/voices/{id}`        | Name (`{"name": "..."}`; a name another voice has merges the two) and/or set the calendars that are a named voice's (`{"calendars": ["<calendar id>"]}`), or delete a voice |
 | POST   | `/api/voices/{id}/merge`      | Merge a voice into another (`{"into": "<id>"}`) |
 | GET    | `/api/voices/{id}/clips/{clip}` | One of a voice's recent clips, as `audio/wav` |
@@ -600,19 +600,20 @@ There's no enrollment: Ziggy learns voices as people talk to him. After he's
 heard a new voice a few times he asks, once, who it is and remembers the
 answer. The admin **Voices** tab lists every voice with its recent clips to
 listen to; name, rename, merge (when one person ended up as two voices) or
-delete them there. For each named voice you can also tick which calendars are that person's;
-when they ask a spoken question about "my" day, schedule, week or calendar, Ziggy then answers
-from their calendars and from calendars nobody has ticked, and leaves out other people's. Ziggy can name a voice he doesn't know but never renames
+delete them there. Ziggy can name a voice he doesn't know but never renames
 one, and never gives a voice a name another voice already has (merging is
-admin-only); fix mistakes in admin. Very short clips (under 1.5 seconds) that
-sound like nobody he knows never start a new voice. A hearing only counts for a
-spoken request that arrives within 5 seconds of it, and the server keeps one
-latest hearing for the whole house: if people talk to two voice devices at
-the same moment, their speakers can be swapped. Voices are stored in `voices.json` and a `voices/`
-folder of clips next to `config.json`, readable only by the server's user and
-never sent to the displays. This is personalisation, not security: a voice
-that sounds like someone is treated as them, so never rely on it to protect
-anything.
+admin-only); fix mistakes in admin. For each named voice you can also tick
+which calendars are that person's; when they ask a spoken question about "my"
+day, schedule, week or calendar, Ziggy then answers from their calendars and
+from calendars nobody has ticked, and leaves out other people's. Very short
+clips (under 1.5 seconds) that sound like nobody he knows never start a new
+voice. A hearing only counts for a spoken request that arrives within 5 seconds
+of it, and the server keeps one latest hearing for the whole house: if people
+talk to two voice devices at the same moment, their speakers can be swapped.
+Voices are stored in `voices.json` and a `voices/` folder of clips next to
+`config.json`, readable only by the server's user and never sent to the
+displays. This is personalisation, not security: a voice that sounds like
+someone is treated as them, so never rely on it to protect anything.
 
 **Memories.** Ziggy remembers lasting things about the household between
 conversations: preferences, routines, names, birthdays and corrections. He
