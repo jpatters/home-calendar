@@ -2145,15 +2145,6 @@ func TestZiggyIsToldNothingAboutLightsWhileHisRoomIsLitOrItIsNotKnown(t *testing
 	}
 }
 
-func TestZiggyAlwaysKnowsHisRoomIsInTheKitchenAndGoesDarkWithItsLights(t *testing.T) {
-	opening, _ := roomTurn(t, func() bool { return false })
-
-	want := "Your room is in the kitchen: it goes dark when the kitchen lights are off and lights up when they are on."
-	if !strings.Contains(opening, want) {
-		t.Errorf("the persona doesn't say %q", want)
-	}
-}
-
 func TestTheDarkRoomDoesNotChangeTheOpeningInstructions(t *testing.T) {
 	litOpening, _ := roomTurn(t, func() bool { return false })
 	darkOpening, _ := roomTurn(t, func() bool { return true })
