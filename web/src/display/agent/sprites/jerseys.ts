@@ -9,7 +9,10 @@ export type Sport = "hockey" | "baseball";
 const WHITE = "#f4f4f4";
 const DARK = "#2a2a2e";
 
-// Each team's home jersey, approximately. The leagues share abbreviations
+// Approximate jersey colours: the NHL teams' home jerseys, and the MLB teams'
+// coloured alternate jerseys (their home jerseys are all white, which would
+// make the teams look alike). A team whose colour is black is dark grey, so
+// it does not vanish into Ziggy's outline. The leagues share abbreviations
 // (TOR is the Maple Leafs and the Blue Jays), so the table is keyed by sport
 // first. Abbreviations are the ones the NHL web API and the MLB stats API
 // return. ARI and OAK are the MLB's earlier abbreviations for the
@@ -50,38 +53,38 @@ export const JERSEYS: Record<Sport, Record<string, JerseyColours>> = {
     WPG: { body: "#041e42", trim: "#ac162c" },
   },
   baseball: {
-    AZ: { body: WHITE, trim: "#a71930" },
-    ARI: { body: WHITE, trim: "#a71930" },
-    ATH: { body: WHITE, trim: "#003831" },
-    OAK: { body: WHITE, trim: "#003831" },
-    ATL: { body: WHITE, trim: "#ce1141" },
-    BAL: { body: WHITE, trim: "#df4601" },
-    BOS: { body: WHITE, trim: "#bd3039" },
-    CHC: { body: WHITE, trim: "#0e3386" },
-    CWS: { body: WHITE, trim: "#27251f" },
-    CIN: { body: WHITE, trim: "#c6011f" },
-    CLE: { body: WHITE, trim: "#e31937" },
-    COL: { body: WHITE, trim: "#33006f" },
-    DET: { body: WHITE, trim: "#0c2340" },
-    HOU: { body: WHITE, trim: "#eb6e1f" },
-    KC: { body: WHITE, trim: "#004687" },
-    LAA: { body: WHITE, trim: "#ba0021" },
-    LAD: { body: WHITE, trim: "#005a9c" },
-    MIA: { body: WHITE, trim: "#00a3e0" },
-    MIL: { body: WHITE, trim: "#12284b" },
-    MIN: { body: WHITE, trim: "#002b5c" },
-    NYM: { body: WHITE, trim: "#002d72" },
-    NYY: { body: WHITE, trim: "#0c2340" },
-    PHI: { body: WHITE, trim: "#e81828" },
-    PIT: { body: WHITE, trim: "#fdb827" },
-    SD: { body: WHITE, trim: "#2f241d" },
-    SF: { body: WHITE, trim: "#fd5a1e" },
-    SEA: { body: WHITE, trim: "#005c5c" },
-    STL: { body: WHITE, trim: "#c41e3a" },
-    TB: { body: WHITE, trim: "#092c5c" },
-    TEX: { body: WHITE, trim: "#003278" },
-    TOR: { body: WHITE, trim: "#134a8e" },
-    WSH: { body: WHITE, trim: "#ab0003" },
+    AZ: { body: "#a71930", trim: "#e3d4ad" },
+    ARI: { body: "#a71930", trim: "#e3d4ad" },
+    ATH: { body: "#00674f", trim: "#efb21e" },
+    OAK: { body: "#00674f", trim: "#efb21e" },
+    ATL: { body: "#ce1141", trim: "#13274f" },
+    BAL: { body: "#df4601", trim: DARK },
+    BOS: { body: "#bd3039", trim: "#0c2340" },
+    CHC: { body: "#0e3386", trim: "#cc3433" },
+    CWS: { body: DARK, trim: "#c4ced4" },
+    CIN: { body: "#c6011f", trim: WHITE },
+    CLE: { body: "#0c2340", trim: "#e31937" },
+    COL: { body: "#33006f", trim: "#c4ced4" },
+    DET: { body: "#0c2340", trim: "#fa4616" },
+    HOU: { body: "#eb6e1f", trim: "#002d62" },
+    KC: { body: "#004687", trim: "#bd9b60" },
+    LAA: { body: "#ba0021", trim: "#003263" },
+    LAD: { body: "#005a9c", trim: WHITE },
+    MIA: { body: "#00a3e0", trim: DARK },
+    MIL: { body: "#12284b", trim: "#ffc52f" },
+    MIN: { body: "#002b5c", trim: "#d31145" },
+    NYM: { body: "#002d72", trim: "#ff5910" },
+    NYY: { body: "#0c2340", trim: "#c4ced3" },
+    PHI: { body: "#e81828", trim: "#002d72" },
+    PIT: { body: DARK, trim: "#fdb827" },
+    SD: { body: "#5a3a22", trim: "#ffc425" },
+    SF: { body: "#fd5a1e", trim: DARK },
+    SEA: { body: "#005c5c", trim: "#c4ced4" },
+    STL: { body: "#c41e3a", trim: "#fedb00" },
+    TB: { body: "#092c5c", trim: "#8fbce6" },
+    TEX: { body: "#003278", trim: "#c0111f" },
+    TOR: { body: "#2f6fd6", trim: WHITE },
+    WSH: { body: "#ab0003", trim: "#14225a" },
   },
 };
 

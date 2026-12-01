@@ -27,6 +27,18 @@ describe("jersey colours", () => {
     expect(jerseyColours("hockey", "XXX")).toEqual(jerseyColours("baseball", "YYY"));
   });
 
+  test("no baseball jersey is white", () => {
+    for (const [abbr, c] of Object.entries(JERSEYS.baseball)) expect(c.body.toLowerCase(), abbr).not.toBe("#f4f4f4");
+  });
+
+  test("no jersey is the Canada Day shirt or the outline colour", () => {
+    for (const [sport, league] of Object.entries(JERSEYS))
+      for (const [abbr, c] of Object.entries(league)) {
+        expect(c.body.toLowerCase(), `${sport} ${abbr}`).not.toBe("#ffffff");
+        expect(c.body.toLowerCase(), `${sport} ${abbr}`).not.toBe("#2b2233");
+      }
+  });
+
   test("every colour is a hex colour", () => {
     for (const league of Object.values(JERSEYS))
       for (const c of Object.values(league)) {
