@@ -2106,50 +2106,92 @@ func TestZiggyDoesNotWearAJerseyAfterAnOlderWin(t *testing.T) {
 	}
 }
 
-const darkRoomSentence = "The kitchen lights are off, so your room is dark."
+const (
+	darkKitchenSentence = "The kitchen lights are off, so your room is dark and your lamp is on."
+	wokenLampSentence   = "Your room is dark and you turned your lamp on."
+)
 
-// roomTurn asks one question while the room is dark or not, as dark reports,
-// and returns the instructions that open the request and the turn's message.
-func roomTurn(t *testing.T, dark func() bool) (opening, turn string) {
+// roomTurn asks one question, by day or in quiet hours, while the kitchen
+// lights are off or not as dark reports, and returns the instructions that
+// open the request and the turn's message.
+func roomTurn(t *testing.T, dark func() bool, quiet bool) (opening, turn string) {
 	t.Helper()
 	fake := newFakeOpenAI(t, text("resp_1", "ok"))
-	a, _ := newAgent(t, fake, func(o *agent.Options) { o.RoomDark = dark })
+	a, clk := newAgent(t, fake, func(o *agent.Options) { o.RoomDark = dark })
+	if !quiet {
+		clk.Advance(16 * time.Hour) // 14:30, outside quiet hours
+	}
 	converse(t, a, "conv-1", "hi")
 	items := inputItems(request(t, fake, 0))
 	return contentText(items[0]["content"]), contentText(items[1]["content"])
 }
 
-func TestZiggyIsToldWhenHisRoomIsDark(t *testing.T) {
-	opening, turn := roomTurn(t, func() bool { return true })
+var kitchenLights = map[string]func() bool{
+	"lights off":     func() bool { return true },
+	"lights on":      func() bool { return false },
+	"not configured": nil,
+}
 
-	if !strings.Contains(turn, darkRoomSentence) {
-		t.Errorf("the turn doesn't say %q:\n%s", darkRoomSentence, turn)
+func TestZiggyIsToldHisRoomIsDarkAndHisLampIsOnWhenTheKitchenLightsAreOff(t *testing.T) {
+	opening, turn := roomTurn(t, kitchenLights["lights off"], false)
+
+	if !strings.Contains(turn, darkKitchenSentence) {
+		t.Errorf("the turn doesn't say %q:\n%s", darkKitchenSentence, turn)
 	}
-	if strings.Contains(opening, darkRoomSentence) {
-		t.Errorf("the opening instructions say the room is dark right now, which changes from turn to turn:\n%s", opening)
+	if strings.Contains(opening, "lamp is on") || strings.Contains(opening, "room is dark") {
+		t.Errorf("the opening instructions say the room is dark or the lamp is on right now, which changes from turn to turn:\n%s", opening)
 	}
 }
 
-func TestZiggyIsToldNothingAboutLightsWhileHisRoomIsLitOrItIsNotKnown(t *testing.T) {
-	for name, dark := range map[string]func() bool{
-		"lit":            func() bool { return false },
-		"no light state": nil,
-	} {
+func TestZiggyIsToldNothingAboutLightsOrTheLampWhileHisRoomIsLitOrItIsNotKnown(t *testing.T) {
+	for _, name := range []string{"lights on", "not configured"} {
 		t.Run(name, func(t *testing.T) {
-			_, turn := roomTurn(t, dark)
+			_, turn := roomTurn(t, kitchenLights[name], false)
 
-			if strings.Contains(turn, "kitchen lights") || strings.Contains(turn, "room is dark") {
-				t.Errorf("the turn says something about lights:\n%s", turn)
+			for _, unwanted := range []string{"kitchen lights", "room is dark", "lamp"} {
+				if strings.Contains(turn, unwanted) {
+					t.Errorf("the turn says %q:\n%s", unwanted, turn)
+				}
 			}
 		})
 	}
 }
 
-func TestTheDarkRoomDoesNotChangeTheOpeningInstructions(t *testing.T) {
-	litOpening, _ := roomTurn(t, func() bool { return false })
-	darkOpening, _ := roomTurn(t, func() bool { return true })
+// A turn in quiet hours means Ziggy got out of bed, so his room is dark and
+// his lamp is on whatever the kitchen lights are.
+func TestZiggyWokenInQuietHoursIsToldHisRoomIsDarkAndHeTurnedHisLampOn(t *testing.T) {
+	for name, dark := range kitchenLights {
+		t.Run(name, func(t *testing.T) {
+			_, turn := roomTurn(t, dark, true)
 
-	if litOpening != darkOpening {
-		t.Error("the opening instructions differ between a lit and a dark room, which would break the prompt cache")
+			if !strings.Contains(turn, "got out of bed") || !strings.Contains(turn, wokenLampSentence) {
+				t.Errorf("the turn doesn't say he got out of bed and %q:\n%s", wokenLampSentence, turn)
+			}
+			if strings.Contains(turn, "kitchen lights") {
+				t.Errorf("the turn mentions the kitchen lights, which the dark room and lamp already cover:\n%s", turn)
+			}
+			if got := strings.Count(turn, "lamp"); got != 1 {
+				t.Errorf("the turn mentions the lamp %d times, want once:\n%s", got, turn)
+			}
+		})
+	}
+}
+
+func TestTheRoomAndLampDoNotChangeTheOpeningInstructions(t *testing.T) {
+	for _, quiet := range []bool{false, true} {
+		want, _ := roomTurn(t, kitchenLights["lights on"], quiet)
+		for name, dark := range kitchenLights {
+			if got, _ := roomTurn(t, dark, quiet); got != want {
+				t.Errorf("quiet=%v, %s: the opening instructions differ from the lit room's, which would break the prompt cache", quiet, name)
+			}
+		}
+	}
+}
+
+func TestZiggyKnowsHeHasALampInHisRoom(t *testing.T) {
+	opening, _ := roomTurn(t, nil, false)
+
+	if !strings.Contains(opening, "lamp") {
+		t.Errorf("the opening instructions don't list the lamp among what is in his room:\n%s", opening)
 	}
 }
