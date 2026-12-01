@@ -78,6 +78,8 @@ func setTimer(d Deps) agent.Tool {
 				return nil, errors.New("Say how long the timer runs in seconds, or the local time it ends at.")
 			case a.Seconds != nil && a.At != nil:
 				return nil, errors.New("Give either seconds or at, not both.")
+			case a.Seconds != nil && *a.Seconds <= 0:
+				return nil, errors.New("The seconds have to be more than zero; a timer runs for at least 5 seconds.")
 			case a.Seconds != nil:
 				// Past a day it is refused anyway; the bound keeps the
 				// duration from overflowing.
