@@ -169,9 +169,10 @@ func (s *Server) runAnnouncer(ctx context.Context, retry time.Duration) {
 
 // announce says that t ended on the chosen voice device, trying again after
 // a refusal (such as a device that is busy announcing something else) or a
-// failure, up to announceTries times. It doesn't try again when the
-// announcement may have been made, or when Home Assistant rejected the
-// token (repeated failed sign-ins can get this server banned).
+// failure to reach Home Assistant, up to announceTries times. It doesn't try
+// again when the announcement may have been made (ErrUnconfirmed), or when
+// Home Assistant rejected the token (repeated failed sign-ins can get this
+// server banned).
 func (s *Server) announce(ctx context.Context, t types.Timer, retry time.Duration) {
 	message := timers.Announcement(t)
 	for try := 1; ; try++ {

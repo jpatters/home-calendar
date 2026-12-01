@@ -4,7 +4,9 @@
 // and device registry commands and call_service, and records service calls.
 // assist_satellite.announce answers as a voice device does: it lasts as long
 // as DelayServices says, and another announcement to the same device in that
-// time, or one made busy with BusySatellite, fails as SatelliteBusyError does.
+// time, or one made busy with BusySatellite, fails as SatelliteBusyError does;
+// DropAfterAnnounce cuts the connection of an announcement it has taken, as a
+// restart while the device speaks does.
 package hatest
 
 import (
@@ -77,6 +79,9 @@ type Server struct {
 	// voice devices that are saying something.
 	busy       int
 	announcing map[string]bool
+	// dropAnnounce is how many more announcements are taken and then answered
+	// by cutting the connection.
+	dropAnnounce int
 }
 
 // subscription is one subscribe_entities on a connection: the entities it
@@ -154,6 +159,16 @@ func (s *Server) BusySatellite(n int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.busy = n
+}
+
+// DropAfterAnnounce makes the next n announcements to a free voice device be
+// taken (and recorded in Calls) and then cut the connection instead of
+// answering, as a Home Assistant restart or a network failure while the device
+// speaks does.
+func (s *Server) DropAfterAnnounce(n int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.dropAnnounce = n
 }
 
 // SetState sets an entity's state and tells every subscription that watches
@@ -337,6 +352,10 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		result, e := s.dispatch(msg)
+		if satellite != "" && s.takeDrop() {
+			s.endAnnouncement(satellite)
+			return
+		}
 		if msg["type"] == "call_service" {
 			s.mu.Lock()
 			delay := s.serviceDelay
@@ -370,6 +389,17 @@ func (s *Server) startAnnouncement(msg map[string]any) (satellite string, announ
 	}
 	s.announcing[id] = true
 	return id, true
+}
+
+// takeDrop reports whether this announcement's connection is to be cut.
+func (s *Server) takeDrop() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.dropAnnounce == 0 {
+		return false
+	}
+	s.dropAnnounce--
+	return true
 }
 
 func (s *Server) endAnnouncement(satellite string) {

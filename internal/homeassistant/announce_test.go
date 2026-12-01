@@ -104,6 +104,44 @@ func TestASlowAnnouncementIsReportedAsUnconfirmed(t *testing.T) {
 	}
 }
 
+// Once the command is on its way the device may be speaking, so a connection
+// that drops before the answer must not be taken for a failure.
+func TestAnAnnouncementWhoseConnectionDropsBeforeTheAnswerIsUnconfirmed(t *testing.T) {
+	s := voiceHome(t)
+	s.DropAfterAnnounce(1)
+
+	err := client(s).Announce(context.Background(), "assist_satellite.kitchen_voice", "Your timer is done.")
+
+	if !errors.Is(err, homeassistant.ErrUnconfirmed) {
+		t.Errorf("err = %v, want ErrUnconfirmed", err)
+	}
+	if got := len(s.Calls()); got != 1 {
+		t.Errorf("Home Assistant took %d announcements, want 1", got)
+	}
+}
+
+func TestAnAnnouncementHomeAssistantRefusesIsAnOrdinaryFailure(t *testing.T) {
+	s := voiceHome(t)
+	s.FailServices("home_assistant_error", "Entity is not available")
+
+	err := client(s).Announce(context.Background(), "assist_satellite.kitchen_voice", "Your timer is done.")
+
+	if err == nil || errors.Is(err, homeassistant.ErrUnconfirmed) || !strings.Contains(err.Error(), "Entity is not available") {
+		t.Errorf("err = %v, want Home Assistant's refusal", err)
+	}
+}
+
+func TestAnAnnouncementThatCantReachHomeAssistantIsAnOrdinaryFailure(t *testing.T) {
+	s := voiceHome(t)
+	s.Close()
+
+	err := client(s).Announce(context.Background(), "assist_satellite.kitchen_voice", "Your timer is done.")
+
+	if err == nil || errors.Is(err, homeassistant.ErrUnconfirmed) || errors.Is(err, homeassistant.ErrBadToken) {
+		t.Errorf("err = %v, want a failure to connect", err)
+	}
+}
+
 func TestAnnounceWithAWrongTokenIsErrBadToken(t *testing.T) {
 	s := voiceHome(t)
 

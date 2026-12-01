@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -248,6 +249,40 @@ func TestABusyVoiceDeviceIsTriedAgain(t *testing.T) {
 	settle()
 	if got := serviceCalls(ha); got != 3 {
 		t.Errorf("Home Assistant was asked %d times, want 3 (two busy, then said)", got)
+	}
+}
+
+func TestAnAnnouncementCutOffWhileItIsSaidIsNotSaidAgain(t *testing.T) {
+	ha := voiceDevice(t)
+	ta := newTimerApp(t, ha)
+	ha.DropAfterAnnounce(1)
+	ta.set(t, "pasta", "", time.Minute)
+
+	ta.clk.Advance(time.Minute)
+
+	eventually(t, "the announcement", func() bool { return len(ta.announcements()) == 1 })
+	settle()
+	if got := serviceCalls(ha); got != 1 {
+		t.Errorf("Home Assistant was asked %d times, want 1: it may have been said", got)
+	}
+}
+
+func TestAnAnnouncementThatCantConnectIsTriedAgain(t *testing.T) {
+	var tries atomic.Int32
+	notHA := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		tries.Add(1)
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(notHA.Close)
+	ta := newTimerApp(t, &hatest.Server{Server: notHA})
+	ta.set(t, "pasta", "", time.Minute)
+
+	ta.clk.Advance(time.Minute)
+
+	eventually(t, "every try", func() bool { return tries.Load() == announceTries })
+	settle()
+	if got := tries.Load(); got != announceTries {
+		t.Errorf("Home Assistant was tried %d times, want %d", got, announceTries)
 	}
 }
 

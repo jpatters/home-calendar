@@ -17,9 +17,10 @@ const announceTimeout = 30 * time.Second
 // satelliteDomain is the Home Assistant domain of voice devices.
 const satelliteDomain = "assist_satellite"
 
-// ErrUnconfirmed means Home Assistant took the announcement but didn't say
-// in time whether it was made; it may well have been heard.
-var ErrUnconfirmed = errors.New("Home Assistant didn't confirm the announcement in time; it may have been made")
+// ErrUnconfirmed means the announcement was sent but Home Assistant didn't
+// answer whether it was made (no answer in time, or the connection was lost);
+// it may well have been heard, so it must not be sent again.
+var ErrUnconfirmed = errors.New("Home Assistant didn't confirm the announcement; it may have been made")
 
 // Satellite is a voice device (an assist_satellite entity).
 type Satellite struct {
@@ -29,8 +30,13 @@ type Satellite struct {
 
 // Announce has the voice device entityID say message, with Home Assistant's
 // assist_satellite.announce. It calls nothing else, and refuses any entity
-// that isn't an assist_satellite without contacting Home Assistant. A busy
-// device (one that is already announcing) is an error like any refusal.
+// that isn't an assist_satellite without contacting Home Assistant.
+//
+// It returns ErrUnconfirmed for any failure once the command may have been
+// sent, since the device may be speaking it. Every other error proves that
+// nothing was said: a failure to connect or sign in (ErrBadToken for a
+// rejected token), or an error result from Home Assistant, such as a busy
+// device (one that is already announcing).
 func (c *Client) Announce(ctx context.Context, entityID, message string) error {
 	domain, object, _ := strings.Cut(entityID, ".")
 	if domain != satelliteDomain || object == "" {
@@ -50,10 +56,11 @@ func (c *Client) Announce(ctx context.Context, entityID, message string) error {
 		"target":       map[string]any{"entity_id": entityID},
 		"service_data": map[string]any{"message": message},
 	}, nil)
-	if errors.Is(err, errTimeout) {
-		return ErrUnconfirmed
+	var refused *refusedError
+	if err == nil || errors.As(err, &refused) {
+		return err
 	}
-	return err
+	return fmt.Errorf("%w (%v)", ErrUnconfirmed, err)
 }
 
 // Satellites lists every voice device, by name, whether or not it is exposed

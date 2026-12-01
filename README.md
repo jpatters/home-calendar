@@ -702,9 +702,11 @@ which. When a timer ends it stays on the display as done (pulsing) until
 someone taps it or five minutes pass; tapping a running timer does nothing. If
 a voice device is chosen (step 4.6 above) the server says, without asking the
 model, "Reminder: <message>.", "Your <name> timer is done." or "Your timer is
-done." on it, also in quiet hours. A busy device (one already announcing) or a
-failed call is tried again three times over about a minute, then given up and
-logged; announcements are made one after another, so two timers that end
+done." on it, also in quiet hours. A busy device (one already announcing), an
+error from Home Assistant or a failure to reach it is tried again three times
+over about a minute, then given up and logged; an announcement that may have
+been said (Home Assistant got it but the connection dropped or no answer came)
+is never tried again. Announcements are made one after another, so two timers that end
 together are both said. Timers are saved in `timers.json` next to
 `config.json` and survive a restart. A timer is marked as ended in that file
 before it is announced, so it is never announced twice: if the server stops

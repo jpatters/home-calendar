@@ -30,6 +30,11 @@ var ErrBadToken = errors.New("the Home Assistant token was rejected")
 
 var errTimeout = errors.New("Home Assistant took too long to answer")
 
+// refusedError is Home Assistant's error result for a command, as a sentence.
+type refusedError struct{ msg string }
+
+func (e *refusedError) Error() string { return e.msg }
+
 // Device is an entity exposed to Assist, as Ziggy sees it.
 type Device struct {
 	EntityID string   `json:"entity_id"`
@@ -477,8 +482,8 @@ func (c *Client) connect(ctx context.Context) (*conn, error) {
 func (c *conn) close() { c.ws.CloseNow() }
 
 // command sends msg with the next id and decodes its result into out
-// (ignored when nil). Home Assistant's own error message is returned as the
-// error; running out of time is errTimeout.
+// (ignored when nil). Home Assistant's error result is returned as a
+// *refusedError; running out of time is errTimeout.
 func (c *conn) command(ctx context.Context, msg map[string]any, out any) error {
 	id := c.nextID
 	c.nextID++
@@ -511,9 +516,9 @@ func (c *conn) command(ctx context.Context, msg map[string]any, out any) error {
 		}
 		if !reply.Success {
 			if reply.Error.Message != "" {
-				return fmt.Errorf("Home Assistant said: %s", reply.Error.Message)
+				return &refusedError{msg: "Home Assistant said: " + reply.Error.Message}
 			}
-			return fmt.Errorf("Home Assistant refused (%s)", reply.Error.Code)
+			return &refusedError{msg: fmt.Sprintf("Home Assistant refused (%s)", reply.Error.Code)}
 		}
 		if out == nil {
 			return nil
