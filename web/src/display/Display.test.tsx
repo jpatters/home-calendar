@@ -202,14 +202,24 @@ describe("Display assistant", () => {
   });
 
   describe("room lights", () => {
+    // Ziggy is up, so the room follows the kitchen lights.
+    const atNoon = () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(new Date(2026, 6, 15, 12, 0));
+    };
+
     test("Ziggy's room is lit unless the server says it is dark", () => {
+      atNoon();
       render(<Display live={buildLive(buildConfig({ agentEnabled: true }))} />);
       expect(screen.getByRole("group", { name: "Room is lit" })).toBeTruthy();
+      expect(screen.getByRole("group", { name: "Lamp is off" })).toBeTruthy();
     });
 
-    test("Ziggy's room is dark when the kitchen lights are off", () => {
+    test("Ziggy's room is dark and his lamp is on when the kitchen lights are off", () => {
+      atNoon();
       render(<Display live={{ ...buildLive(buildConfig({ agentEnabled: true })), room: { dark: true } }} />);
       expect(screen.getByRole("group", { name: "Room is dark" })).toBeTruthy();
+      expect(screen.getByRole("group", { name: "Lamp is on" })).toBeTruthy();
     });
   });
 

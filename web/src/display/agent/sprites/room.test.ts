@@ -1,5 +1,24 @@
 import { describe, expect, test } from "vitest";
-import { CAGE, roomRects, type Rect, type RoomInput } from "./room";
+import { SLEEP_VISIBLE_ROWS, CHAR_H, CHAR_W } from "./character";
+import {
+  BEDSIDE_X,
+  CAGE,
+  HOBBY_X,
+  INVENTED_X,
+  LAMP,
+  LOOKOUT_X,
+  ROOM_H,
+  ROOM_W,
+  SLEEP_X,
+  SLEEP_Y,
+  STAND_Y,
+  WANDER_MAX_X,
+  WANDER_MIN_X,
+  dimPalette,
+  roomRects,
+  type Rect,
+  type RoomInput,
+} from "./room";
 
 const base: RoomInput = {
   sky: "day",
@@ -292,5 +311,191 @@ describe("roomRects tree outside the window", () => {
 
   test.each(winds)("with the lights off it is lit by the window in %s wind", (wind) => {
     expect(dark({ wind }).filter((r) => r.fill === TRUNK || LEAVES.includes(r.fill))).toEqual(tree({ wind }));
+  });
+});
+
+interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+const overlap = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+// The window with its frame, outline and sill.
+const WINDOW: Box = { x: 6, y: 6, w: 38, h: 34 };
+
+describe("roomRects lamp", () => {
+  const off = () => dark();
+  const on = () => dark({ lamp: true });
+  const inside = (r: Rect, box: Box) => r.x >= box.x && r.x + r.w <= box.x + box.w && r.y >= box.y && r.y + r.h <= box.y + box.h;
+  // The wall and its stripes are bigger than the lamp's box; the glow is translucent.
+  const lampRects = (rects: Rect[]) => rects.filter((r) => inside(r, LAMP) && r.opacity === undefined);
+  const WALL = ["#cfe0cf", "#c1d6c1"];
+
+  /** The colour a viewer sees at a pixel: every rect covering it painted in order, as the display does. */
+  function pixelAt(rects: Rect[], px: number, py: number): string {
+    let rgb = [0, 0, 0];
+    for (const r of rects) {
+      if (px < r.x || px >= r.x + r.w || py < r.y || py >= r.y + r.h) continue;
+      const a = r.opacity ?? 1;
+      rgb = channels(r.fill).map((c, i) => c * a + rgb[i] * (1 - a));
+    }
+    return `#${rgb.map((c) => Math.round(c).toString(16).padStart(2, "0")).join("")}`;
+  }
+
+  // Bare wall near and far from the lamp, and bare floor.
+  const NEAR_WALL = [70, 5] as const;
+  const FAR_WALL = [3, 50] as const;
+  const FLOOR = [3, 60] as const;
+
+  test.each([
+    ["lit", () => lit()],
+    ["dark", off],
+    ["dark with the lamp on", on],
+  ])("the lamp stands in the room when it is %s, and fills its box", (_name, draw) => {
+    const rects = lampRects(draw());
+    expect(rects.length).toBeGreaterThan(4);
+    const left = Math.min(...rects.map((r) => r.x));
+    const top = Math.min(...rects.map((r) => r.y));
+    const right = Math.max(...rects.map((r) => r.x + r.w));
+    const bottom = Math.max(...rects.map((r) => r.y + r.h));
+    expect({ x: left, y: top, w: right - left, h: bottom - top }).toEqual(LAMP);
+  });
+
+  test("the lamp has the same shape on or off", () => {
+    const geometry = (rects: Rect[]) => rects.map(({ x, y, w, h }) => ({ x, y, w, h }));
+    expect(geometry(lampRects(on()))).toEqual(geometry(lampRects(off())));
+  });
+
+  test("an unlit lamp is dimmed with the room, like the other furniture", () => {
+    const brightest = (rects: Rect[]) => Math.max(...lampRects(rects).map((r) => luminance(r.fill)));
+    expect(brightest(off())).toBeLessThan(brightest(lit()));
+  });
+
+  test("a lit lamp has a bright warm shade that the dark does not dim", () => {
+    const brightest = (rects: Rect[]) =>
+      lampRects(rects).reduce((a, r) => (luminance(r.fill) > luminance(a.fill) ? r : a));
+    const shade = brightest(on());
+    const [r, g, b] = channels(shade.fill);
+    expect(r).toBeGreaterThan(b);
+    expect(g).toBeGreaterThan(b);
+    expect(luminance(shade.fill)).toBeGreaterThan(luminance(brightest(off()).fill) * 3);
+    expect(luminance(shade.fill)).toBeGreaterThan(luminance(on()[0].fill) * 3);
+  });
+
+  test.each([
+    ["the wall far from the lamp", FAR_WALL],
+    ["the wall near the lamp", NEAR_WALL],
+    ["the floor", FLOOR],
+  ])("%s is lighter than in the dark room and darker than in the lit room", (_name, [x, y]) => {
+    const dim = luminance(pixelAt(off(), x, y));
+    const lamplit = luminance(pixelAt(on(), x, y));
+    const bright = luminance(pixelAt(lit(), x, y));
+    expect(lamplit).toBeGreaterThan(dim * 1.5);
+    expect(lamplit).toBeLessThan(bright);
+  });
+
+  test("the glow is warm and strongest next to the lamp", () => {
+    const near = pixelAt(on(), ...NEAR_WALL);
+    const far = pixelAt(on(), ...FAR_WALL);
+    expect(luminance(near)).toBeGreaterThan(luminance(far));
+    const warmth = (hex: string) => channels(hex)[0] - channels(hex)[2];
+    expect(warmth(near)).toBeGreaterThan(0);
+    expect(warmth(near)).toBeGreaterThan(warmth(far));
+    expect(warmth(pixelAt(off(), ...NEAR_WALL))).toBeLessThan(0);
+  });
+
+  test("the glow fades with the distance from the lamp", () => {
+    // Bare wall, going right from above the lamp and between the wall's stripes.
+    const along = [0, 5, 11, 17, 23].map((d) => luminance(pixelAt(on(), LAMP.x + 4 + d, LAMP.y - 8)));
+    for (let i = 1; i < along.length; i++) expect(along[i]).toBeLessThanOrEqual(along[i - 1]);
+    expect(along[0]).toBeGreaterThan(along[along.length - 1]);
+  });
+
+  test("turning the lamp on adds the glow on top of the same room, inside the room", () => {
+    const l = off();
+    const o = on();
+    expect(o.length).toBeGreaterThan(l.length);
+    const geometry = (rects: Rect[]) => rects.map(({ x, y, w, h }) => ({ x, y, w, h }));
+    expect(geometry(o.slice(0, l.length))).toEqual(geometry(l));
+    for (const glow of o.slice(l.length)) {
+      expect(glow.opacity).toBeLessThan(0.5);
+      expect(glow.x).toBeGreaterThanOrEqual(0);
+      expect(glow.y).toBeGreaterThanOrEqual(0);
+      expect(glow.x + glow.w).toBeLessThanOrEqual(ROOM_W);
+      expect(glow.y + glow.h).toBeLessThanOrEqual(ROOM_H);
+    }
+  });
+
+  test("the window keeps its look with the lamp on, and the glow does not reach it", () => {
+    const litRects = lit({ conditions: "rain" });
+    const lamplit = dark({ conditions: "rain", lamp: true });
+    const inWindow = Array.from(litRects, (_, i) => i).filter((i) => inPane(litRects[i]) && litRects[i].fill !== FRAME);
+    expect(inWindow.length).toBeGreaterThan(26);
+    for (const i of inWindow) expect(lamplit[i]).toEqual(litRects[i]);
+    const glow = lamplit.slice(dark({ conditions: "rain" }).length);
+    expect(glow.length).toBeGreaterThan(0);
+    for (const g of glow) expect(overlap(g, WINDOW)).toBe(false);
+  });
+
+  test("the room is dimmed less with the lamp on, and the window frame is still dimmed", () => {
+    const wall = (rects: Rect[]) => luminance(rects[0].fill);
+    expect(wall(on())).toBeLessThan(wall(lit()));
+    expect(wall(on())).toBeGreaterThan(wall(off()) * 1.5);
+    expect(on().some((r) => r.fill === FRAME)).toBe(false);
+  });
+
+  // Where Ziggy can be, from the panel's constants, as boxes of his sprite.
+  const ziggy = (x: number, w = CHAR_W): Box => ({ x, y: STAND_Y - 1, w, h: CHAR_H + 1 });
+  const FURNITURE: [string, Box][] = [
+    ["the window", WINDOW],
+    ["the calendar", { x: 49, y: 10, w: 16, h: 15 }],
+    ["Biscuit's cage", CAGE],
+    ["the shelf", { x: 76, y: 26, w: 30, h: 6 }],
+    ["the bed", { x: 73, y: 31, w: 39, h: 27 }],
+    ["the easel", { x: 3, y: 30, w: 12, h: 28 }],
+    ["the rug", { x: 38, y: 62, w: 36, h: 6 }],
+    ["Ziggy asleep", { x: SLEEP_X, y: SLEEP_Y, w: CHAR_W, h: SLEEP_VISIBLE_ROWS }],
+    ["Ziggy wandering", ziggy(WANDER_MIN_X, WANDER_MAX_X - WANDER_MIN_X + CHAR_W)],
+    ["Ziggy at the bedside", ziggy(BEDSIDE_X)],
+    ["Ziggy at the window", ziggy(LOOKOUT_X)],
+    ...Object.entries(HOBBY_X).map(([hobby, x]): [string, Box] => [`Ziggy ${hobby}`, ziggy(x)]),
+    ...Object.entries(INVENTED_X).map(([spot, x]): [string, Box] => [`Ziggy at the ${spot} spot`, ziggy(x)]),
+  ];
+
+  test.each(FURNITURE)("the lamp does not overlap %s", (_name, box) => {
+    expect(overlap(LAMP, box)).toBe(false);
+  });
+
+  test("only the wall is drawn where the lamp stands, and the lamp is drawn after it", () => {
+    const all = lit();
+    const first = all.findIndex((r) => inside(r, LAMP));
+    const meeting = all.map((r, i) => [r, i] as const).filter(([r]) => overlap(r, LAMP) && !inside(r, LAMP));
+    expect(meeting.length).toBeGreaterThan(0);
+    for (const [r, i] of meeting) {
+      expect(WALL).toContain(r.fill);
+      expect(i).toBeLessThan(first);
+    }
+  });
+});
+
+describe("dimPalette", () => {
+  const palette = { a: "#f4c9a3", b: "#3a5fcd", c: "#ffffff" };
+
+  test("Ziggy is dimmed in the dark, less with the lamp on", () => {
+    for (const key of Object.keys(palette) as (keyof typeof palette)[]) {
+      const original = luminance(palette[key]);
+      const dimmed = luminance(dimPalette(palette)[key]);
+      const lamplit = luminance(dimPalette(palette, true)[key]);
+      expect(dimmed).toBeLessThan(original);
+      expect(lamplit).toBeGreaterThan(dimmed);
+      expect(lamplit).toBeLessThan(original);
+    }
+  });
+
+  test("with the lamp on Ziggy keeps more of his light than the wall does", () => {
+    const skin = luminance(dimPalette(palette, true).a) / luminance(palette.a);
+    const wall = luminance(roomRects({ ...base, dark: true, lamp: true })[0].fill) / luminance("#cfe0cf");
+    expect(skin).toBeGreaterThan(wall * 1.3);
   });
 });

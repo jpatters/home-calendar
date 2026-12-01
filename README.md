@@ -106,8 +106,13 @@ private network.
   small serial story about Biscuit; ask "what did you do yesterday?" and he
   answers from it (see [Diary](#diary)). His room is in the kitchen: choose the
   Home Assistant lights that light it and the room goes dark (the walls,
-  floor and furniture dimmed with a cool night tint, Ziggy a little less,
-  the window as it was) while they are all off, and Ziggy knows it is dark.
+  floor and furniture dimmed with a cool night tint, the window as it was)
+  while they are all off, and Ziggy knows it is dark. He has a lamp in his
+  room: with the kitchen lights off it is on, giving the room and Ziggy a bit
+  of light and a warm glow, so he stays easy to see. While he sleeps the room
+  is dark and the lamp off, whatever the kitchen lights are; when someone
+  wakes him at night he gets up, the lamp goes on, and it goes off again when
+  he is back in bed.
   He sets timers and short reminders ("set a pasta timer for 8 minutes",
   "remind me in 20 minutes to take out the chicken", "remind me at 5 to call
   Grandma"), up to 24 hours ahead and ten at a time, says how long is left and
@@ -330,9 +335,12 @@ model or unknown effort falls back to the defaults. `quietStart`/`quietEnd`
 it still answers if spoken to. `textInputEnabled` adds the tap-to-type box on
 the display. `roomLights` is the list of Home Assistant entity ids (lights or
 switches, e.g. `light.kitchen_ceiling`) whose state lights Ziggy's room: it is
-dark on the display while every one that reports a state is off, and lit when
-one is on, when none is chosen, when Home Assistant isn't connected or can't be
-reached, and when every one is `unavailable` or `unknown`. `announceDevice` is
+dark on the display (with Ziggy's lamp on) while every one that reports a state
+is off, and lit when one is on, when none is chosen, when Home Assistant isn't
+connected or can't be reached, and when every one is `unavailable` or
+`unknown`. While Ziggy sleeps the room is dark with the lamp off, and while he
+is up in quiet hours it is dark with the lamp on, whatever these lights are.
+`announceDevice` is
 the Home Assistant entity id of the voice device (an `assist_satellite`, e.g.
 `assist_satellite.kitchen_voice`) that says when a timer ends; empty means
 timers only show on the display. A value that isn't exactly one such id
@@ -572,9 +580,10 @@ key" or "Not connected").
       (shown once Home Assistant is connected) tick the lights or switches
       that are the kitchen's lights and press **Save**. Only lights and
       switches exposed to Assist are listed, so expose them first. The room
-      is dark while every ticked light that reports a state is off, and
-      lit while one is on; with nothing ticked, Home Assistant unreachable,
-      or every ticked light `unavailable`, it stays lit. The server keeps one
+      is dark (and Ziggy's lamp on) while every ticked light that reports a
+      state is off, and lit while one is on; with nothing ticked, Home
+      Assistant unreachable, or every ticked light `unavailable`, it stays
+      lit. Asleep in bed Ziggy's room is dark whatever the lights are. The server keeps one
       read-only connection to Home Assistant open for this and reconnects by
       itself after a restart.
    6. **Timers out loud (optional).** Under **Assistant → Voice device that

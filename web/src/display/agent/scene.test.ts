@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { followedGames, sceneFor, type SceneInput } from "./scene";
+import { followedGames, roomLightFor, sceneFor, type SceneInput } from "./scene";
 import { clearSkyIrradiance, solarElevation } from "./sun";
 import type { BaseballSnapshot, HockeySnapshot, WeatherSnapshot, WeatherStation } from "../../types";
 import outfitFixture from "./outfits.fixture.json";
@@ -768,5 +768,31 @@ describe("sceneFor tree leaves", () => {
     expect(sceneFor(input({ now: at(2026, 12, 1) })).leaves).toBe(false);
     expect(sceneFor(input({ now: at(2026, 2, 28) })).leaves).toBe(false);
     expect(sceneFor(input({ now: at(2026, 3, 1) })).leaves).toBe(true);
+  });
+});
+
+describe("roomLightFor", () => {
+  const noon = at(2026, 7, 15, 12);
+  const night = at(2026, 7, 15, 23, 30);
+  // Asleep and up at night are the same scene, told apart by whether he is in bed.
+  const atNight = sceneFor(input({ agentState: "idle", now: night }));
+  const answering = sceneFor(input({ agentState: "talking", now: night }));
+  const up = sceneFor(input({ agentState: "idle", now: noon }));
+
+  test.each([
+    ["asleep in bed, kitchen lights off", atNight, true, true, { dark: true, lamp: false }],
+    ["asleep in bed, kitchen lights on or not configured", atNight, true, false, { dark: true, lamp: false }],
+    ["woken to answer, kitchen lights off", answering, false, true, { dark: true, lamp: true }],
+    ["woken to answer, kitchen lights on or not configured", answering, false, false, { dark: true, lamp: true }],
+    ["up at night and not yet back in bed, kitchen lights on", atNight, false, false, { dark: true, lamp: true }],
+    ["awake, kitchen lights off", up, false, true, { dark: true, lamp: true }],
+    ["awake, kitchen lights on or not configured", up, false, false, { dark: false, lamp: false }],
+  ] as const)("%s", (_name, scene, inBed, kitchenDark, expected) => {
+    expect(roomLightFor(scene, inBed, kitchenDark)).toEqual(expected);
+  });
+
+  test("waiting for an answer at night keeps him up with his lamp on", () => {
+    const listening = sceneFor(input({ agentState: "idle", awaitingReply: true, now: night }));
+    expect(roomLightFor(listening, false, false)).toEqual({ dark: true, lamp: true });
   });
 });
