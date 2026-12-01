@@ -60,7 +60,7 @@ func getWeather(d Deps) agent.Tool {
 func getTides(d Deps) agent.Tool {
 	return tool[noArgs]{
 		name:        "get_tides",
-		description: "Get the tide at the family's tide station: the current water height and the coming high and low tides, each with its time and height. Heights are metres above chart datum.",
+		description: "Get the tide at the family's tide station: the current water height and the coming high and low tides, each with its time and height. Heights are always metres above chart datum. The units field is only the household's display preference (metric or imperial): it tells you which unit the family likes to hear, so convert the heights yourself when it is imperial.",
 		schema:      object(map[string]any{}),
 		fn: func(ctx context.Context, _ noArgs) (any, error) {
 			cfg := d.Config().Tide

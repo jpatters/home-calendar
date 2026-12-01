@@ -526,6 +526,33 @@ func TestGetTidesReturnsTheHighAndLowTides(t *testing.T) {
 	}
 }
 
+func TestGetTidesKeepsMetresWhenImperialIsConfigured(t *testing.T) {
+	d := tideDeps(t, true, &types.TideSnapshot{Units: "imperial", CurrentMeters: 1.2, Events: []types.TideEvent{{Type: "high", HeightMeters: 3.4}}})
+	d = withConfig(d, func(c *types.Config) { c.Tide.Units = "imperial" })
+
+	out := mustCall(t, d, "get_tides", `{}`)
+
+	s := decode[types.TideSnapshot](t, out)
+	if s.Units != "imperial" || s.CurrentMeters != 1.2 || s.Events[0].HeightMeters != 3.4 {
+		t.Errorf("output %s should keep heights in metres and units imperial", out)
+	}
+}
+
+func TestGetTidesDescriptionSaysUnitsIsOnlyADisplayPreference(t *testing.T) {
+	var desc string
+	for _, tool := range tools.All(tideDeps(t, true, &types.TideSnapshot{})) {
+		if tool.Name() == "get_tides" {
+			desc = tool.Description()
+		}
+	}
+
+	for _, want := range []string{"always metres", "units", "display preference"} {
+		if !strings.Contains(desc, want) {
+			t.Errorf("description %q should contain %q", desc, want)
+		}
+	}
+}
+
 func TestGetTidesExplainsWhenTheWidgetIsOff(t *testing.T) {
 	for name, d := range map[string]tools.Deps{
 		"disabled":   tideDeps(t, false, &types.TideSnapshot{}),
