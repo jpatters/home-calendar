@@ -51,6 +51,7 @@ var (
 	ErrNotFound     = errors.New("that voice doesn't exist")
 	ErrInvalid      = fmt.Errorf("a voice's name must be between 1 and %d characters", maxNameLen)
 	ErrAlreadyNamed = errors.New("that voice already has a name")
+	ErrNotNamed     = errors.New("a voice needs a name before it can have calendars")
 	ErrSameVoice    = errors.New("a voice can't be merged into itself")
 	ErrNameTaken    = errors.New("someone else already has that name; a grown-up can merge the two voices in the calendar's settings")
 	ErrBadEmbedding = errors.New("an embedding must be a non-zero vector of finite numbers, the same size as the voices'")
@@ -67,6 +68,18 @@ type Voice struct {
 	// Clips are the ids of the voice's kept clips, oldest first. After a
 	// merge, the less recently heard voice's clips come first.
 	Clips []string `json:"clips"`
+	// Calendars are the ids of the configured calendars that are this
+	// voice's person's, in the order they were chosen. Only a named voice
+	// has any. An id may name a calendar that is no longer configured.
+	Calendars []string `json:"calendars"`
+}
+
+// public copies v so that callers can't change the store's data; its lists
+// are never nil.
+func (v Voice) public() Voice {
+	v.Clips = append([]string{}, v.Clips...)
+	v.Calendars = append([]string{}, v.Calendars...)
+	return v
 }
 
 // Heard is one utterance: its speaker embedding, length and audio.
@@ -104,6 +117,7 @@ func (d fileData) clone() fileData {
 	out := fileData{LastID: d.LastID, Voices: make([]voice, len(d.Voices))}
 	for i, v := range d.Voices {
 		v.Clips = slices.Clone(v.Clips)
+		v.Calendars = slices.Clone(v.Calendars)
 		v.Samples = slices.Clone(v.Samples)
 		out.Voices[i] = v
 	}
@@ -255,9 +269,7 @@ func (s *Store) List() []Voice {
 	defer s.mu.Unlock()
 	out := make([]Voice, 0, len(s.data.Voices))
 	for _, v := range s.data.Voices {
-		pub := v.Voice
-		pub.Clips = append([]string{}, v.Clips...)
-		out = append(out, pub)
+		out = append(out, v.Voice.public())
 	}
 	slices.SortStableFunc(out, func(a, b Voice) int { return b.LastHeard.Compare(a.LastHeard) })
 	return out
@@ -303,8 +315,38 @@ func (s *Store) name(id, name string, byZiggy bool) (Voice, error) {
 		out = d.Voices[d.index(into)].Voice
 		return nil
 	})
-	out.Clips = slices.Clone(out.Clips)
-	return out, err
+	return out.public(), err
+}
+
+// SetCalendars replaces the calendars of the named voice with id by ids,
+// trimmed and without duplicates or blanks, and returns the voice.
+func (s *Store) SetCalendars(id string, ids []string) (Voice, error) {
+	var out Voice
+	err := s.update(func(d *fileData, _ map[string][]byte) error {
+		i := d.index(id)
+		if i < 0 {
+			return ErrNotFound
+		}
+		if d.Voices[i].Name == "" {
+			return ErrNotNamed
+		}
+		d.Voices[i].Calendars = unionIDs(nil, ids)
+		out = d.Voices[i].Voice
+		return nil
+	})
+	return out.public(), err
+}
+
+// unionIDs appends to base the ids that are not already in it, trimmed and
+// not blank.
+func unionIDs(base, more []string) []string {
+	out := slices.Clone(base)
+	for _, id := range more {
+		if id = strings.TrimSpace(id); id != "" && !slices.Contains(out, id) {
+			out = append(out, id)
+		}
+	}
+	return out
 }
 
 // Merge moves everything the voice from has (how it sounds, clips, and
@@ -375,6 +417,7 @@ func merge(d *fileData, from, into string) {
 	if t.Name == "" {
 		t.Name = f.Name
 	}
+	t.Calendars = unionIDs(t.Calendars, f.Calendars)
 	t.Heard += f.Heard
 	if f.FirstHeard.Before(t.FirstHeard) {
 		t.FirstHeard = f.FirstHeard

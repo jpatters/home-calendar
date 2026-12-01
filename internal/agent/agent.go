@@ -227,6 +227,15 @@ type Speaker struct {
 	Heard int
 	// AskName asks Ziggy to find out who an unnamed voice is this turn.
 	AskName bool
+	// OwnCalendars are the names of the calendars that are the named
+	// speaker's. Ziggy is told about calendars only when there is at least
+	// one.
+	OwnCalendars []string
+	// OtherCalendars are the names of the calendars that only other
+	// people's voices have.
+	OtherCalendars []string
+	// SharedCalendars are the names of the calendars no voice has.
+	SharedCalendars []string
 }
 
 // ConverseSpoken is Converse for a question asked aloud to a voice device,
@@ -617,7 +626,7 @@ func (sp Speaker) describe() string {
 	case sp.VoiceID == "":
 		return "You can't tell who is speaking."
 	case sp.Name != "":
-		return fmt.Sprintf("The person speaking sounds like %s (voice %s).", sp.Name, sp.VoiceID)
+		return fmt.Sprintf("The person speaking sounds like %s (voice %s).", sp.Name, sp.VoiceID) + sp.describeCalendars()
 	}
 	times := fmt.Sprintf("%d times", sp.Heard)
 	if sp.Heard == 1 {
@@ -628,6 +637,22 @@ func (sp Speaker) describe() string {
 		out += fmt.Sprintf(" After answering, ask who they are, just this once and in a natural way; when they tell you, save it with name_voice for voice %s.", sp.VoiceID)
 	}
 	return out
+}
+
+// describeCalendars tells Ziggy which calendars are the named speaker's and
+// how to answer for "my"; it is empty when the speaker has none.
+func (sp Speaker) describeCalendars() string {
+	if len(sp.OwnCalendars) == 0 {
+		return ""
+	}
+	out := fmt.Sprintf(" %s's calendars are: %s.", sp.Name, strings.Join(sp.OwnCalendars, ", "))
+	if len(sp.OtherCalendars) > 0 {
+		out += fmt.Sprintf(" Calendars that belong to other people: %s.", strings.Join(sp.OtherCalendars, ", "))
+	}
+	if len(sp.SharedCalendars) > 0 {
+		out += fmt.Sprintf(" Calendars that belong to nobody in particular: %s.", strings.Join(sp.SharedCalendars, ", "))
+	}
+	return out + fmt.Sprintf(` When %[1]s says "my" day, schedule, week or calendar, answer from %[1]s's calendars and from the calendars that belong to nobody, and leave out events that are only on other people's calendars unless they ask for them.`, sp.Name)
 }
 
 // lookAheadDays is how many days past today each turn's calendar lookup covers.
