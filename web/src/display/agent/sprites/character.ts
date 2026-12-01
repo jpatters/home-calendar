@@ -3,6 +3,7 @@
 // Outfits recolor the shirt (t), pants (p) and shoes (b) and add overlays.
 import type { InventedHobby } from "../../../types";
 import type { Hobby, OutfitId } from "../scene";
+import type { JerseyColours } from "./jerseys";
 
 export const CHAR_W = 16;
 export const CHAR_H = 28;
@@ -177,6 +178,8 @@ const MARKS = {
   summer: { 19: "..ss........ss..", 20: "..ss........ss..", 24: ".....ss..ss.....", 25: ".....ss..ss....." },
   buttons: { 17: ".......yy.......", 19: ".......yy......." },
   stripes: { 17: "...wwwwwwwwww...", 19: "..ww.wwwwww.ww..", 24: ".....ww..ww....." },
+  // Collar, chest band and hem in the jersey's trim colour (`J`).
+  trim: { 16: "......JJJJ......", 18: ".....JJJJJJ.....", 21: ".....JJJJJJ....." },
 } satisfies Record<string, Layer>;
 
 /** Marks on the front of the shirt, hidden when Ziggy faces away. */
@@ -205,6 +208,8 @@ const OUTFITS: Record<OutfitId, Outfit> = {
   christmas: { shirt: "#d83b3b", pants: "#2e8b57", shoes: "#2b2233", hat: "santa" },
   // Barefoot: the shoes take the skin colour.
   pajamas: { shirt: "#8fb3e0", pants: "#8fb3e0", shoes: "#f4c9a3", marks: ["stripes"] },
+  // The shirt and trim colours are the team's, given to `composeCharacter`.
+  jersey: { shirt: "#6b7280", pants: "#3a3f58", shoes: "#2b2233", marks: ["trim"] },
 };
 
 export interface CharacterSprite {
@@ -236,9 +241,16 @@ function inventedLayer(frame: string[]): Layer {
 
 /**
  * Ziggy in an outfit with a face; holding something (`hold`), his body and
- * props follow it, animated by `frame`.
+ * props follow it, animated by `frame`. A jersey takes its colours from
+ * `jersey`.
  */
-export function composeCharacter(outfitId: OutfitId, face: Face, hold?: Hold, frame = 0): CharacterSprite {
+export function composeCharacter(
+  outfitId: OutfitId,
+  face: Face,
+  hold?: Hold,
+  frame = 0,
+  jersey?: JerseyColours,
+): CharacterSprite {
   const outfit = OUTFITS[outfitId];
   const invented = typeof hold === "object" ? hold : undefined;
   const sits = hold === "read" || hold === "game" || invented?.posture === "sit";
@@ -262,7 +274,8 @@ export function composeCharacter(outfitId: OutfitId, face: Face, hold?: Hold, fr
     grid,
     palette: {
       ...BASE_PALETTE,
-      t: outfit.shirt,
+      t: outfitId === "jersey" && jersey ? jersey.body : outfit.shirt,
+      J: jersey?.trim ?? "#e5e7eb",
       p: outfit.pants,
       b: outfit.shoes,
       Z: GAME_SCREEN[step % GAME_SCREEN.length],

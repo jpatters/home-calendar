@@ -1,4 +1,13 @@
-import type { AgentState, WeatherSnapshot } from "../../types";
+import type {
+  AgentState,
+  Baseball,
+  BaseballGame,
+  BaseballSnapshot,
+  Hockey,
+  HockeyGame,
+  HockeySnapshot,
+  WeatherSnapshot,
+} from "../../types";
 
 /** A hobby Ziggy keeps himself busy with when nobody needs him. */
 export type Hobby = "read" | "game" | "paint" | "music";
@@ -26,7 +35,63 @@ export type OutfitId =
   | "halloween"
   | "thanksgiving"
   | "christmas"
-  | "pajamas";
+  | "pajamas"
+  | "jersey";
+
+/** The latest game of a team the household follows. */
+export interface TeamGame {
+  sport: "hockey" | "baseball";
+  abbr: string;
+  name: string;
+  /** When the game started, as an ISO timestamp. */
+  start: string;
+  final: boolean;
+  teamScore: number;
+  opponentScore: number;
+}
+
+/** The team whose jersey Ziggy wears. */
+export type Jersey = Pick<TeamGame, "sport" | "abbr" | "name">;
+
+/**
+ * The latest games of the teams of the enabled hockey and baseball widgets,
+ * from their config and snapshots. A widget that is disabled, has no team, or
+ * whose snapshot is of another team or has no game is left out. Mirrors
+ * `FollowedGames` in internal/agent/outfit.go.
+ */
+export function followedGames(
+  hockey: HockeySnapshot | null,
+  baseball: BaseballSnapshot | null,
+  config: { hockey: Hockey; baseball: Baseball },
+): TeamGame[] {
+  const games: TeamGame[] = [];
+  const h = config.hockey;
+  if (h.enabled && h.teamAbbr !== "" && hockey?.teamAbbr === h.teamAbbr && hockey.latestGame) {
+    games.push(teamGame("hockey", hockey.teamAbbr, hockey.teamName, hockey.latestGame));
+  }
+  const b = config.baseball;
+  if (b.enabled && b.teamId !== 0 && baseball?.teamId === b.teamId && baseball.latestGame) {
+    games.push(teamGame("baseball", baseball.teamAbbr, baseball.teamName, baseball.latestGame));
+  }
+  return games;
+}
+
+function teamGame(
+  sport: TeamGame["sport"],
+  abbr: string,
+  name: string,
+  game: HockeyGame | BaseballGame,
+): TeamGame {
+  return {
+    sport,
+    abbr,
+    name,
+    start: game.gameTime,
+    final: game.isFinal,
+    teamScore: game.teamScore,
+    opponentScore: game.opponentScore,
+  };
+}
 
 export interface SceneInput {
   now: Date;
@@ -40,11 +105,15 @@ export interface SceneInput {
   quietEnd: string;
   /** Ids of the hobbies Ziggy invented, oldest first; they join the drawn ones. */
   invented?: string[];
+  /** The latest games of the followed teams; a win yesterday puts Ziggy in a jersey. */
+  teamGames?: TeamGame[];
 }
 
 export interface Scene {
   pose: Pose;
   outfit: OutfitId;
+  /** The team whose jersey he wears when `outfit` is `jersey`. */
+  jersey?: Jersey;
   sky: Sky;
   conditions: Conditions;
   biscuit: Biscuit;
@@ -102,13 +171,30 @@ function holidayOutfits(year: number): Map<string, OutfitId> {
 /** A holiday outfit is worn on the holiday and this many days before it. */
 const HOLIDAY_LEAD_DAYS = 2;
 
-function holidayOutfitFor(now: Date): OutfitId | undefined {
-  for (let ahead = 0; ahead <= HOLIDAY_LEAD_DAYS; ahead++) {
-    const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + ahead);
+/** The outfit of the first holiday from today to `ahead` days after it. */
+function holidayOutfitFor(now: Date, ahead: number): OutfitId | undefined {
+  for (let i = 0; i <= ahead; i++) {
+    const day = new Date(now.getFullYear(), now.getMonth(), now.getDate() + i);
     const outfit = holidayOutfits(day.getFullYear()).get(localDate(day));
     if (outfit) return outfit;
   }
   return undefined;
+}
+
+/**
+ * The team whose win yesterday (by the local calendar) puts Ziggy in its
+ * jersey: a final game the team won that started the day before today. When
+ * two teams won yesterday, the one whose game started later.
+ */
+function jerseyTeamFor(now: Date, games: TeamGame[]): TeamGame | undefined {
+  const yesterday = localDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
+  let best: TeamGame | undefined;
+  for (const g of games) {
+    if (!g.final || g.teamScore <= g.opponentScore) continue;
+    if (localDate(new Date(g.start)) !== yesterday) continue;
+    if (!best || Date.parse(g.start) > Date.parse(best.start)) best = g;
+  }
+  return best;
 }
 
 function pad(n: number): string {
@@ -236,14 +322,21 @@ export function sceneFor({
   quietStart,
   quietEnd,
   invented = [],
+  teamGames = [],
 }: SceneInput): Scene {
   const today = localDate(now);
   const minute = now.getHours() * 60 + now.getMinutes();
   const quiet = inQuietHours(minute, minutesOf(quietStart), minutesOf(quietEnd));
   const activity = activityFor(today, minute, quiet, invented);
+  const holiday = holidayOutfitFor(now, 0);
+  const jersey = quiet || holiday ? undefined : jerseyTeamFor(now, teamGames);
+  const outfit: OutfitId = quiet
+    ? "pajamas"
+    : (holiday ?? (jersey ? "jersey" : (holidayOutfitFor(now, HOLIDAY_LEAD_DAYS) ?? seasonOutfit(now.getMonth()))));
   return {
     pose: poseFor(agentState, tool, awaitingReply, activity),
-    outfit: quiet ? "pajamas" : (holidayOutfitFor(now) ?? seasonOutfit(now.getMonth())),
+    outfit,
+    jersey: outfit === "jersey" && jersey ? { sport: jersey.sport, abbr: jersey.abbr, name: jersey.name } : undefined,
     sky: skyFor(minute, today, weather),
     conditions: weather ? conditionsFor(weather.current.weatherCode) : "none",
     biscuit: biscuitFor(minute, quiet),

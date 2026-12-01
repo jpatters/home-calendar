@@ -4,6 +4,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/jpatters/home-calendar/internal/types"
 )
 
 // The outfit rules mirror the display's (web/src/display/agent/scene.ts) so
@@ -24,6 +26,7 @@ var outfitDescriptions = map[string]string{
 	"halloween":    "a pumpkin costume: an orange jack-o'-lantern shirt and a little green stem on your head",
 	"christmas":    "a red shirt, green pants and a Santa hat",
 	"pajamas":      "light blue striped pajamas and bare feet",
+	"jersey":       "a team jersey with striped trim",
 }
 
 // DescribeOutfit says what an outfit looks like, for Ziggy to talk about.
@@ -34,18 +37,70 @@ func DescribeOutfit(id string) string {
 // holidayLeadDays is how many days before a holiday its outfit is worn.
 const holidayLeadDays = 2
 
+// TeamGame is the latest game of a team the household follows.
+type TeamGame struct {
+	Sport         string // "hockey" or "baseball"
+	Abbr          string
+	Name          string
+	Start         time.Time
+	Final         bool
+	TeamScore     int
+	OpponentScore int
+}
+
+// FollowedGames lists the latest games of the teams of the enabled hockey
+// and baseball widgets, from their snapshots. A widget that is disabled, has
+// no team, or whose snapshot is of another team or has no game is left out.
+func FollowedGames(cfg types.Config, hockey *types.HockeySnapshot, baseball *types.BaseballSnapshot) []TeamGame {
+	var games []TeamGame
+	if h := cfg.Hockey; h.Enabled && h.TeamAbbr != "" && hockey != nil && hockey.TeamAbbr == h.TeamAbbr && hockey.LatestGame != nil {
+		g := hockey.LatestGame
+		games = append(games, TeamGame{"hockey", hockey.TeamAbbr, hockey.TeamName, g.GameTime, g.IsFinal, g.TeamScore, g.OpponentScore})
+	}
+	if b := cfg.Baseball; b.Enabled && b.TeamID != 0 && baseball != nil && baseball.TeamID == b.TeamID && baseball.LatestGame != nil {
+		g := baseball.LatestGame
+		games = append(games, TeamGame{"baseball", baseball.TeamAbbr, baseball.TeamName, g.GameTime, g.IsFinal, g.TeamScore, g.OpponentScore})
+	}
+	return games
+}
+
+// JerseyTeam is the team whose win yesterday, by t's local calendar, puts
+// Ziggy in its jersey: a final game the team won that started the day before
+// t. When two teams won yesterday, it is the one whose game started later.
+func JerseyTeam(t time.Time, games []TeamGame) (TeamGame, bool) {
+	y, m, d := time.Date(t.Year(), t.Month(), t.Day()-1, 12, 0, 0, 0, t.Location()).Date()
+	var best TeamGame
+	found := false
+	for _, g := range games {
+		if !g.Final || g.TeamScore <= g.OpponentScore {
+			continue
+		}
+		if gy, gm, gd := g.Start.In(t.Location()).Date(); gy != y || gm != m || gd != d {
+			continue
+		}
+		if !found || g.Start.After(best.Start) {
+			best, found = g, true
+		}
+	}
+	return best, found
+}
+
 // OutfitAt is the outfit Ziggy wears at t's wall-clock time: pajamas during
-// quiet hours, else a holiday outfit on or shortly before a holiday, else the
-// season's.
-func OutfitAt(t time.Time, quietStart, quietEnd string) string {
+// quiet hours, else a holiday outfit on the holiday itself, else the jersey
+// of a team that won yesterday, else a holiday outfit in the days before a
+// holiday, else the season's.
+func OutfitAt(t time.Time, quietStart, quietEnd string, games []TeamGame) string {
 	if InQuietHours(t, quietStart, quietEnd) {
 		return "pajamas"
 	}
-	for ahead := 0; ahead <= holidayLeadDays; ahead++ {
-		day := time.Date(t.Year(), t.Month(), t.Day()+ahead, 12, 0, 0, 0, t.Location())
-		if outfit, ok := holidayOutfit(day); ok {
-			return outfit
-		}
+	if outfit, ok := holidayOutfitWithin(t, 0); ok {
+		return outfit
+	}
+	if _, ok := JerseyTeam(t, games); ok {
+		return "jersey"
+	}
+	if outfit, ok := holidayOutfitWithin(t, holidayLeadDays); ok {
+		return outfit
 	}
 	switch t.Month() {
 	case time.December, time.January, time.February:
@@ -57,6 +112,18 @@ func OutfitAt(t time.Time, quietStart, quietEnd string) string {
 	default:
 		return "fall"
 	}
+}
+
+// holidayOutfitWithin is the outfit of the first holiday from t's day to
+// ahead days after it.
+func holidayOutfitWithin(t time.Time, ahead int) (string, bool) {
+	for i := 0; i <= ahead; i++ {
+		day := time.Date(t.Year(), t.Month(), t.Day()+i, 12, 0, 0, 0, t.Location())
+		if outfit, ok := holidayOutfit(day); ok {
+			return outfit, true
+		}
+	}
+	return "", false
 }
 
 func holidayOutfit(day time.Time) (string, bool) {
