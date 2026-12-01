@@ -172,17 +172,19 @@ func (s *Server) handleAgentConverse(w http.ResponseWriter, r *http.Request) {
 	if body.DeviceID != "" {
 		speaker := s.speaker()
 		speakerName = speaker.Name
-		converse = func(ctx context.Context, conversationID, text string, onText func(string)) (string, error) {
-			return s.agent.ConverseSpoken(ctx, conversationID, text, speaker, onText)
+		converse = func(ctx context.Context, conversationID, text string, onText func(string), onPause func()) (string, error) {
+			return s.agent.ConverseSpoken(ctx, conversationID, text, speaker, onText, onPause)
 		}
 	}
 	var out *spokenStream
 	var onText func(string)
+	var onPause func()
 	if body.Stream {
 		out = newSpokenStream(w)
 		onText = out.item
+		onPause = out.pause
 	}
-	reply, err := converse(r.Context(), body.ConversationID, query, onText)
+	reply, err := converse(r.Context(), body.ConversationID, query, onText, onPause)
 	if err != nil {
 		log.Printf("agent: %v", err)
 	} else {
@@ -243,6 +245,14 @@ func (s *spokenStream) item(text string) {
 	if f, ok := s.w.(http.Flusher); ok {
 		f.Flush()
 	}
+}
+
+// pause streams a blank line. Home Assistant's text-to-speech engine splits
+// the stream into sentences and releases one only when the next starts or the
+// stream ends, so what Ziggy said before a slow tool would be heard only after
+// the tool. A blank line ends the sentence at once and isn't spoken.
+func (s *spokenStream) pause() {
+	s.item("\n\n")
 }
 
 // end finishes the stream; listen asks the voice device to keep listening

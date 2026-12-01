@@ -450,7 +450,12 @@ and answers `200 {"output": "..."}` with the text to speak. With
 `"stream": true` (Webhook Conversation's response streaming) it answers
 newline-delimited JSON instead: a `{"type": "item", "content": "..."}` line
 for each piece of the reply as Ziggy writes it, then `{"type": "end"}`, so
-Home Assistant can start speaking a long reply before it is finished. If the
+Home Assistant can start speaking a long reply before it is finished. When
+Ziggy has said something and is about to run a tool or search the web, an item
+with the content `"\n\n"` (a blank line) follows it. Home Assistant's
+text-to-speech engine holds each sentence back until the next one starts, so
+the blank line lets Ziggy's short acknowledgement ("Let me check the lights.")
+be spoken while the work runs instead of together with the answer. If the
 turn fails after some text was sent, the apology follows as one more item. When the request comes from a voice
 device (it carries a `device_id`) and Ziggy's reply ends in a question (say,
 "Which lights, the kitchen or the living room?"), the reply also carries

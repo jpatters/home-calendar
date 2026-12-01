@@ -218,9 +218,12 @@ func (a *Agent) capabilities() Capabilities {
 // the screen before the turn failed, onScreenReply. onText, when set, is passed
 // the answer piece by piece as the model writes it, including anything said
 // before calling a tool; the pieces join up to the reply unless the turn
-// fails.
-func (a *Agent) Converse(ctx context.Context, conversationID, text string, onText func(string)) (string, error) {
-	return a.converse(ctx, conversationID, text, nil, onText)
+// fails. onPause, when set, is called when Ziggy has said something and is
+// about to do slow work (run a tool, or search the web) before saying more: a
+// speech engine that holds a sentence back until the next one starts can let it
+// go. It is not part of the reply.
+func (a *Agent) Converse(ctx context.Context, conversationID, text string, onText func(string), onPause func()) (string, error) {
+	return a.converse(ctx, conversationID, text, nil, onText, onPause)
 }
 
 // Speaker is who a spoken turn's voice sounds like. VoiceID is "" when
@@ -246,12 +249,12 @@ type Speaker struct {
 // ConverseSpoken is Converse for a question asked aloud to a voice device,
 // which will speak the reply; its states are marked Spoken. speaker is who
 // the voice sounds like.
-func (a *Agent) ConverseSpoken(ctx context.Context, conversationID, text string, speaker Speaker, onText func(string)) (string, error) {
-	return a.converse(ctx, conversationID, text, &speaker, onText)
+func (a *Agent) ConverseSpoken(ctx context.Context, conversationID, text string, speaker Speaker, onText func(string), onPause func()) (string, error) {
+	return a.converse(ctx, conversationID, text, &speaker, onText, onPause)
 }
 
 // converse plays a turn; speaker is nil for typed turns.
-func (a *Agent) converse(ctx context.Context, conversationID, text string, speaker *Speaker, onText func(string)) (string, error) {
+func (a *Agent) converse(ctx context.Context, conversationID, text string, speaker *Speaker, onText func(string), onPause func()) (string, error) {
 	spoken := speaker != nil
 	caps := a.capabilities()
 	if !caps.Ready {
@@ -262,7 +265,7 @@ func (a *Agent) converse(ctx context.Context, conversationID, text string, speak
 
 	ctx, cancel := context.WithTimeout(ctx, a.opts.Timeout)
 	defer cancel()
-	sp := &speech{a: a, heard: text, spoken: spoken, onText: onText}
+	sp := &speech{a: a, heard: text, spoken: spoken, onText: onText, onPause: onPause}
 	reply, err := a.run(ctx, caps, conversationID, text, speaker, sp)
 	if err != nil {
 		a.memory.forget(conversationID)
@@ -298,8 +301,12 @@ type speech struct {
 	heard  string
 	spoken bool
 	onText func(string)
+	// onPause is called by pause.
+	onPause func()
 
-	said      strings.Builder
+	said strings.Builder
+	// paused is set once pause has been called since the last text.
+	paused    bool
 	item      string
 	talkAt    time.Time
 	published time.Time
@@ -317,6 +324,7 @@ func (sp *speech) write(itemID, delta string) {
 	}
 	sp.item = itemID
 	sp.said.WriteString(delta)
+	sp.paused = false
 	if sp.onText != nil {
 		sp.onText(delta)
 	}
@@ -329,6 +337,22 @@ func (sp *speech) write(itemID, delta string) {
 	sp.published = now
 	sp.shown = sp.said.String()
 	sp.a.talk(sp.heard, sp.shown, sp.spoken, sp.talkAt)
+}
+
+// pause tells whoever is speaking the reply that Ziggy has stopped for slow
+// work. The speech engine of a voice device holds back a sentence until the
+// next one starts, so without it what was said before a tool runs is heard only
+// once the tool is done. It does nothing when nothing has been said, or when
+// the last thing said was already followed by a pause. The pause is not
+// part of what Ziggy said.
+func (sp *speech) pause() {
+	if sp.paused || sp.said.Len() == 0 {
+		return
+	}
+	sp.paused = true
+	if sp.onPause != nil {
+		sp.onPause()
+	}
 }
 
 // toolRan records that running a tool showed Ziggy thinking, so talking
@@ -409,6 +433,7 @@ func (a *Agent) run(ctx context.Context, caps Capabilities, conversationID, text
 				sp.write("search-ack", searchAck)
 				acked = true
 			}
+			sp.pause()
 			a.setTool("web_search")
 			sp.toolRan()
 		})
@@ -510,6 +535,7 @@ func (a *Agent) runToolCalls(ctx context.Context, tools *Registry, resp *respons
 		case "function_call":
 			called = true
 			call := item.AsFunctionCall()
+			sp.pause()
 			a.setTool(call.Name)
 			fc := &responses.ResponseFunctionToolCallParam{
 				CallID:    call.CallID,
