@@ -20,6 +20,7 @@ Path: @/internal/hobbies
 ```
 
 - @/internal/agent's `InventHobby` validates the model's drawing with `Validate` before returning it, and lists `Drawn` as names to avoid; @/internal/server then `Add`s it.
+- Inventing a hobby and writing the diary (@/internal/diary) are the two background model requests; @/internal/server runs only one at a time, so the schedule skips a check while the other is running and the invent endpoint answers 409.
 - The display draws a frame over Ziggy's body at columns 2-13, rows 14-23 (see @/web/src/display/agent/docs.md).
 
 ### Core Implementation

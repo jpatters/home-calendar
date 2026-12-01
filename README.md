@@ -91,7 +91,11 @@ private network.
   of day and the current weather. His hamster Biscuit lives in a cage on a
   shelf above his bed and keeps her own hours: mostly running on her wheel at
   night, mostly napping by day, with breaks to eat, drink, wash her face, dig
-  and peek out, and Ziggy knows what she is doing when you ask. His room is in the kitchen: choose the
+  and peek out, and Ziggy knows what she is doing when you ask. Each night
+  Ziggy writes a short diary entry about his day (what he did, the weather,
+  who he talked to and roughly what about) and a line that goes on with a
+  small serial story about Biscuit; ask "what did you do yesterday?" and he
+  answers from it (see [Diary](#diary)). His room is in the kitchen: choose the
   Home Assistant lights that light it and the room goes dark (the walls,
   floor and furniture dimmed with a cool night tint, Ziggy a little less,
   the window as it was) while they are all off, and Ziggy knows it is dark.
@@ -382,6 +386,9 @@ assigns IDs, and triggers an immediate refresh.
 | GET    | `/api/agent/reminders/lists`  | The connected Mac's Reminders lists (`[{"id","title"}]`), for choosing which ones Ziggy can use |
 | GET/POST   | `/api/agent/memories`     | List Ziggy's memories (`{"memories": [...]}`) or add one (`{"text": "..."}`) |
 | PUT/DELETE | `/api/agent/memories/{id}` | Edit (`{"text": "..."}`) or delete a memory |
+| GET    | `/api/diary`                  | Ziggy's diary entries, newest first (`{"entries": [{"date","text","biscuit","written"}]}`); never the conversation log |
+| POST   | `/api/diary/write`            | Have Ziggy write the entry for the current diary date now (also outside quiet hours); waits for the model, answers with the entry. 409 when that date has one or a write or hobby invention is running, 503 when Ziggy isn't set up, 502 when the model fails |
+| DELETE | `/api/diary/{date}`           | Delete the entry for a date (`YYYY-MM-DD`) |
 | POST   | `/api/voices/heard`           | From voiceprint: one hearing (`{"embedding": [...], "seconds": 2.1, "wav": "<base64>"}`, at most 2 MiB) |
 | GET    | `/api/voices`                 | The voices Ziggy has learned (`{"voices": [{"id","name","heard","firstHeard","lastHeard","clips","calendars"}]}`), most recently heard first |
 | PUT/DELETE | `/api/voices/{id}`        | Name (`{"name": "..."}`; a name another voice has merges the two) and/or set the calendars that are a named voice's (`{"calendars": ["<calendar id>"]}`), or delete a voice |
@@ -628,6 +635,33 @@ tab lists everything he remembers; edit, delete or add memories there, and the
 change applies the next time someone talks to him. Memories are stored in
 `memories.json` next to `config.json`, readable only by the server's user and
 never sent to the displays; back it up with `config.json`.
+
+**Diary.** <a id="diary"></a>Once each night, during the quiet hours set in
+the **Assistant** tab, Ziggy writes a diary entry for the day that has just
+ended: two to four short sentences about what he did, the weather, who he
+talked to and roughly what about, plus one or two sentences that go on with a
+small, gentle story about his hamster Biscuit. A day with no conversations
+still gets an entry. When someone asks what he did today or yesterday, or how
+Biscuit's story is going, he reads it back. Entries are written by the model
+named in **Hobby model**, so they use your ChatGPT sign-in or API key and need
+Ziggy to be switched on; the model is told not to write down anything
+sensitive, but it is a language model, so read the entries in the admin
+**Diary** tab, delete any you don't want, or press **Write today's entry now**
+to have him write one at once. If a night's attempt fails he tries again at most once an hour
+while it is still night; if the night ends without an entry, the next night's
+covers the leftover conversations. At most 90 entries are kept.
+
+To write them, the server keeps a short log of each completed conversation
+(spoken or typed): when it was, the name of the speaker when the voice is a
+named one, what was heard and what Ziggy answered, each cut to 300
+characters, at most 200 of them. A conversation is deleted from the log in the
+same save as the entry that covers it, and any that is more than three days old
+is dropped. Failed turns are not logged. The log is sent to the model each
+night, and the entries are read to anyone who asks Ziggy about his day, so
+anyone who can talk to him can hear who he spoke with and roughly what about.
+The diary is
+stored in `diary.json` next to `config.json`, readable only by the server's
+user and never sent to the displays; back it up with `config.json`.
 
 Credentials are stored in `secrets.json` next to `config.json` (with Docker,
 `/data/secrets.json`), readable only by the server's user. Back it up along
