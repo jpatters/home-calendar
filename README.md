@@ -23,8 +23,10 @@ private network.
   `/get_livedata_info` URL into the admin Weather panel. When set, the widget
   refreshes current temperature, humidity, wind, and rain rate every 60
   seconds from your own station; the modal grows a "Live Station" page with
-  full detail (pressure, gust + direction, indoor temp/humidity, solar, rain
-  totals). Open-Meteo still drives the forecast and weather-code icons.
+  full detail (pressure, gust + direction, indoor temp/humidity, solar in
+  W/m², rain totals). Open-Meteo still drives the forecast and weather-code
+  icons. A station reading older than 5 minutes is ignored, so a gateway that
+  stops answering drops the widget back to Open-Meteo until it answers again.
 - **Tides**: [CHS IWLS](https://api-iwls.dfo-mpo.gc.ca/swagger-ui/index.html),
   the Canadian Hydrographic Service tide-station service — no API key. Reports
   the harmonic high/low predictions published for a chosen station, so heights

@@ -1,0 +1,44 @@
+# Noridoc: weather
+
+Path: @/internal/weather
+
+### Overview
+
+- Supplies the weather widget's `WeatherSnapshot`: current conditions and a 7-day forecast from Open-Meteo, optionally overlaid with live readings from a local Ecowitt gateway, plus the geocoding search used by the admin Weather panel.
+- One `Fetcher` holds the latest snapshot in memory. `Snapshot()` returns a copy (including the `Station` block), so callers never share memory with the fetcher.
+
+### How it fits into the larger codebase
+
+```
+ internal/server  weather.New(onUpdate) -> Hub.Broadcast("weather" frame)
+        |  Start(ctx, cfg.Weather, interval) / Stop() on every config save
+        v
+ Fetcher.loop          every interval: GET api.open-meteo.com/v1/forecast  --> openMeteoSnap
+ Fetcher.loopEcowitt   every 60 s (only when Weather.EcowittURL is set):
+                       GET <EcowittURL> (/get_livedata_info)               --> ecowittReading
+        |
+        v
+ mergedLocked: openMeteoSnap + fresh ecowittReading -> snapshot -> onUpdate
+```
+
+- @/internal/server starts the fetcher when the weather widget is enabled and reads `Snapshot()` for `GET /api/weather`, the websocket snapshot frame and the agent (`get_weather`, the diary's facts).
+- `Weather.EcowittURL` and `WeatherSnapshot.Station` are defined in @/internal/types; @/web/src/display shows the station in the weather modal.
+
+### Core Implementation
+
+- Open-Meteo: `fetch` requests current conditions and 7 daily rows in the configured timezone and builds the snapshot with `toSnapshot`. Temperatures are in the configured units (the `...C` field names are historical).
+- Ecowitt: `fetchEcowitt` polls the gateway every `ecowittInterval` (60 s) with the fetcher's HTTP client. `readEcowitt` accepts a 200 response of at most `maxEcowittBodyBytes` (1 MB), parses it with `parseEcowittLiveData` and needs at least one outdoor or indoor sensor in it. Any other outcome is logged with an `ecowitt:` prefix and counts as "no reading".
+- `parseEcowittLiveData` converts everything to metric (C, m/s, mm, hPa). `HasOutdoor` is only set when temperature, humidity or wind speed parses, `HasIndoor` when indoor temperature, humidity or pressure parses, and `HasRain` when the rain rate parses (so a rate of 0 is a reading and a missing or `--` rate is not). Solar is kept only when the gateway reports W/m2; klux, fc or a missing unit leave it at 0 and are never converted.
+- `mergeEcowitt` overlays outdoor temperature, humidity and wind speed onto `Current` (converted to the configured units) and attaches a `Station` block with the detail set. Weather code, apparent temperature, sunrise/sunset, the forecast and `Current.Precipitation` stay Open-Meteo's: its precipitation is millimetres over the last hour, which is not the gateway's rain rate, so the rate lives on `Station.RainRate`.
+- Freshness: a reading is merged only while it is no older than `ecowittMaxAge` (5 minutes). `mergedLocked` checks this on every merge. When a poll fails and the cached reading has become too old, `expireEcowitt` discards it and calls `onUpdate` with the plain Open-Meteo snapshot (no `Station`), so displays do not wait for the next Open-Meteo poll. The first successful poll afterwards brings the overlay back.
+- `Stop` cancels both loops and clears the snapshot and the cached reading.
+
+### Things to Know
+
+- A failed gateway poll leaves the snapshot alone while the last reading is still fresh. Expiry is only checked when a merge happens, so after the gateway goes quiet the `Station` block goes at the first failed poll made more than 5 minutes after the last good reading (up to one poll interval late).
+- A failed Open-Meteo poll keeps the previous snapshot (and its overlay) and records the error.
+- `ecowittInterval` and `ecowittMaxAge` are package variables so tests can shorten them.
+- The gateway URL is used as given. It is not checked against private or public addresses.
+- Only the rain rate decides `Station.HasRain`; the rain totals are zero when the gateway omits them.
+
+Created and maintained by Nori.
