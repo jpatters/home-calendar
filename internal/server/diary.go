@@ -51,12 +51,38 @@ func (s *Server) releaseModel() {
 	s.modelBusy = ""
 }
 
-// logConversation keeps a completed turn for the next diary entry. A failure
-// to save it is only logged: the turn went well.
+// logConversation keeps a completed turn for the next diary entry. It queues
+// the turn and returns: one goroutine saves the queue in order, so the save
+// never delays a reply, and Shutdown waits for it. A failure to save a turn is
+// only logged: the turn went well.
 func (s *Server) logConversation(speaker, heard, reply string) {
 	item := diary.LogItem{At: s.now(), Speaker: speaker, Heard: heard, Reply: reply}
-	if err := s.diary.AddLog(item); err != nil {
-		log.Printf("diary: keeping the conversation for the diary: %v", err)
+	s.logMu.Lock()
+	defer s.logMu.Unlock()
+	s.logQueue = append(s.logQueue, item)
+	if !s.logDraining {
+		s.logDraining = true
+		s.logSaves.Add(1)
+		go s.saveLogQueue()
+	}
+}
+
+// saveLogQueue saves the queued turns, oldest first, until none are left.
+func (s *Server) saveLogQueue() {
+	defer s.logSaves.Done()
+	for {
+		s.logMu.Lock()
+		if len(s.logQueue) == 0 {
+			s.logDraining = false
+			s.logMu.Unlock()
+			return
+		}
+		item := s.logQueue[0]
+		s.logQueue = s.logQueue[1:]
+		s.logMu.Unlock()
+		if err := s.saveLog(item); err != nil {
+			log.Printf("diary: keeping the conversation for the diary: %v", err)
+		}
 	}
 }
 

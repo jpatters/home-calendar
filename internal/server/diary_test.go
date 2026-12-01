@@ -204,6 +204,7 @@ func TestASpokenTurnWithANamedVoiceIsLoggedWithTheName(t *testing.T) {
 
 	postConverse(t, app, `{"conversation_id":"c1","query":"  what's for dinner  ","device_id":"echo"}`)
 
+	srv.waitForLog()
 	log := srv.diary.Log(clk.Now())
 	if len(log) != 1 || log[0].Speaker != "Ellie" || log[0].Heard != "what's for dinner" || log[0].Reply != "Pasta, I think." || !log[0].At.Equal(clk.Now()) {
 		t.Errorf("log = %+v, want one item from Ellie", log)
@@ -216,6 +217,7 @@ func TestASpokenTurnWithAnUnnamedVoiceIsLoggedWithoutAName(t *testing.T) {
 
 	postConverse(t, app, `{"conversation_id":"c1","query":"what's for dinner","device_id":"echo"}`)
 
+	srv.waitForLog()
 	log := srv.diary.Log(clk.Now())
 	if len(log) != 1 || log[0].Speaker != "" || log[0].Heard != "what's for dinner" {
 		t.Errorf("log = %+v, want one item with nobody named", log)
@@ -230,6 +232,7 @@ func TestATypedTurnIsLoggedWithoutAName(t *testing.T) {
 
 	postConverse(t, app, `{"conversation_id":"c1","query":"what's for dinner"}`)
 
+	srv.waitForLog()
 	log := srv.diary.Log(clk.Now())
 	if len(log) != 1 || log[0].Speaker != "" {
 		t.Errorf("log = %+v, want one item with nobody named, as a typed turn has no speaker", log)
@@ -246,6 +249,7 @@ func TestAStreamedTurnIsLoggedWithItsWholeReply(t *testing.T) {
 	io.Copy(io.Discard, resp.Body)
 	resp.Body.Close()
 
+	srv.waitForLog()
 	if log := srv.diary.Log(clk.Now()); len(log) != 1 || log[0].Reply != "Pasta, I think." {
 		t.Errorf("log = %+v, want the whole reply", log)
 	}
@@ -259,6 +263,7 @@ func TestATurnThatFailedIsNotLogged(t *testing.T) {
 	if status != http.StatusOK || body["output"] == "" {
 		t.Fatalf("converse = %d %v, want an apology", status, body)
 	}
+	srv.waitForLog()
 	if log := srv.diary.Log(clk.Now()); len(log) != 0 {
 		t.Errorf("log = %+v, want nothing from a failed turn", log)
 	}
@@ -272,6 +277,7 @@ func TestATurnWhileZiggyIsSwitchedOffIsNotLogged(t *testing.T) {
 
 	postConverse(t, app, `{"conversation_id":"c1","query":"hello"}`)
 
+	srv.waitForLog()
 	if log := srv.diary.Log(time.Now()); len(log) != 0 {
 		t.Errorf("log = %+v, want nothing while Ziggy is off", log)
 	}

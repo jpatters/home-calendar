@@ -184,8 +184,10 @@ func (s *Server) handleAgentConverse(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		log.Printf("agent: %v", err)
 	} else {
-		// After the reply is written, so the diary's save doesn't delay it.
-		defer s.logConversation(speakerName, query, reply)
+		// Queued here and saved by another goroutine: net/http sends a
+		// handler's buffered reply only once the handler returns, so a save
+		// in this goroutine would delay it.
+		s.logConversation(speakerName, query, reply)
 	}
 	// A voice device keeps listening after a spoken question, so the answer
 	// needs no wake word. Nothing else does: with nobody speaking, Home

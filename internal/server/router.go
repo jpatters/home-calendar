@@ -36,6 +36,15 @@ type Server struct {
 	voices   *voices.Store
 	hobbies  *hobbies.Store
 	diary    *diary.Store
+	// saveLog keeps one logged turn in the diary. logMu guards logQueue (the
+	// turns waiting to be saved, in order) and logDraining (whether a
+	// goroutine is saving them); logSaves counts that goroutine so Shutdown can
+	// wait for it.
+	saveLog     func(diary.LogItem) error
+	logMu       sync.Mutex
+	logQueue    []diary.LogItem
+	logDraining bool
+	logSaves    sync.WaitGroup
 	// modelMu guards modelBusy and diaryDeleted. modelBusy names the
 	// background model request that is running, if one is (modelHobby or
 	// modelDiary): they run one at a time. diaryDeleted is the date whose entry
@@ -144,6 +153,7 @@ func New(ctx context.Context, o Options) (*Server, http.Handler, error) {
 		voices:   o.Voices,
 		hobbies:  o.Hobbies,
 		diary:    o.Diary,
+		saveLog:  o.Diary.AddLog,
 		now:      o.Now,
 		hub:      hub,
 		rootCtx:  ctx,
@@ -292,6 +302,7 @@ func (s *Server) Shutdown() {
 	s.stopDiary()
 	<-s.hobbiesStopped
 	<-s.diaryStopped
+	s.logSaves.Wait()
 	s.watcher.Stop()
 	s.ical.Stop()
 	s.weather.Stop()
