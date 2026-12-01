@@ -60,7 +60,8 @@ Path: @/web/src/display
 | Tide | next event | later events, location, "Now" height; narrow panels drop the High/Low word (arrow stays) and, narrower still, the height column | side-by-side layout |
 | Snow day | percentage | meta, category, icon, label | side-by-side layout |
 | Pool / hot tub | temperature and Heating/Idle pill | target | - |
-| Baseball / hockey | Live or Latest score | meta lines (also on narrow panels), then the Next section | sections side by side |
+| Baseball | Live or Latest score | meta lines, then the Next section | sections side by side |
+| Hockey | Live or Latest score, and its meta lines (the game time and status never hide) | the Next section | sections side by side |
 | Calendar | the FullCalendar view | day-header weather, then toolbar compacts, then title hides and toolbar wraps (all by panel width) | - |
 
 - The calendar's view (month/week/day) never changes with panel size; the admin default-view setting is always respected. Empty/"unavailable" states are centred in the panel.

@@ -681,13 +681,21 @@ button.hottub-widget:focus-visible { outline: 2px solid var(--accent); outline-o
   .dock-panel .hottub-target { display: none; }
 }
 
-/* scores: the latest (or live) result always shows; meta lines go first,
-   then the Next section. Wide panels put the sections side by side. */
+/* scores: the latest (or live) result always shows. Baseball drops its meta
+   lines first, then the Next section; hockey keeps its meta lines (the game
+   time is only there) and drops only the Next section. Wide panels put the
+   sections side by side. */
 .dock-panel .scores-scoreline,
 .dock-panel .scores-matchup { flex-wrap: wrap; row-gap: 0; font-size: clamp(1rem, 6.5cqmin, 1.6rem); }
 .dock-panel .scores-score { font-size: 1.15em; }
 .dock-panel .scores-meta { font-size: clamp(0.8rem, 4cqmin, 1.05rem); }
-@container panel (max-height: 190px) or (max-width: 200px) { .dock-panel .scores-meta { display: none; } }
+@container panel (max-height: 190px) or (max-width: 200px) { .dock-panel .baseball-widget .scores-meta { display: none; } }
+@container panel (max-height: 190px) or (max-width: 200px) {
+  .dock-panel .hockey-widget { gap: 4px; }
+  .dock-panel .hockey-widget .scores-section { gap: 0; }
+  .dock-panel .hockey-widget .scores-section-label { font-size: 0.65rem; line-height: 1.1; }
+  .dock-panel .hockey-widget .scores-meta { gap: 0 8px; font-size: 0.75rem; line-height: 1.2; }
+}
 @container panel (max-height: 130px) or ((max-width: 170px) and (max-height: 160px)) {
   .dock-panel .scores-section:nth-child(2) { display: none; }
 }
