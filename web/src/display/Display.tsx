@@ -127,6 +127,7 @@ const PANELS: Record<WidgetId, React.FunctionComponent<IDockviewPanelProps>> = {
       weather={live.weather}
       invented={live.hobbies}
       teamGames={live.config ? followedGames(live.hockey, live.baseball, live.config) : undefined}
+      roomDark={live.room.dark}
       settings={live.config?.agent ?? DEFAULT_AGENT_SETTINGS}
       onSend={sendToAgent}
     />

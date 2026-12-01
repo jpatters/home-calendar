@@ -112,6 +112,9 @@ type Options struct {
 	// They are read every turn.
 	Hockey   func() *types.HockeySnapshot
 	Baseball func() *types.BaseballSnapshot
+	// RoomDark, when set, reports whether Ziggy's room is dark because the
+	// kitchen lights are off. It is read every turn.
+	RoomDark func() bool
 	// OnState receives the agent's state as each turn progresses.
 	OnState func(*types.AgentSnapshot)
 	// Joke, when set, returns a dad joke to tell this turn, or "" for none.
@@ -541,7 +544,8 @@ func message(role responses.EasyInputMessageRole, text string) responses.Respons
 
 // situation is what changes from turn to turn: the time, what Ziggy is
 // wearing, outside quiet hours what he was just doing and now and then a dad
-// joke to tell, and for a spoken turn who the voice sounds like.
+// joke to tell, when his room is dark, and for a spoken turn who the voice
+// sounds like.
 func (a *Agent) situation(now time.Time, cfg types.Config, speaker *Speaker) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Right now it is %s, %s at %s (UTC%s).",
@@ -556,6 +560,9 @@ func (a *Agent) situation(now time.Time, cfg types.Config, speaker *Speaker) str
 				fmt.Fprintf(&b, " If your reply answers them without asking anything back, finish it with this dad joke, keeping the punchline word for word: %s If you need to ask them something, skip the joke.", joke)
 			}
 		}
+	}
+	if a.opts.RoomDark != nil && a.opts.RoomDark() {
+		b.WriteString(" The kitchen lights are off, so your room is dark.")
 	}
 	if speaker != nil {
 		b.WriteString(" ")

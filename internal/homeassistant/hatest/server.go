@@ -1,5 +1,6 @@
 // Package hatest is an in-memory stand-in for Home Assistant's WebSocket API,
-// for tests. It implements the token handshake, get_states, the entity, area
+// for tests. It implements the token handshake, get_states, subscribe_entities
+// (with SetState to push changes and Drop to cut connections), the entity, area
 // and device registry commands and call_service, and records service calls.
 package hatest
 
@@ -8,6 +9,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -61,6 +63,25 @@ type Server struct {
 	// ServiceError, when set, makes every call_service fail with it.
 	serviceError *Error
 	serviceDelay time.Duration
+	// attempts counts connections that reached the handshake; connections
+	// counts those that signed in. open are the signed-in ones still up.
+	attempts    int
+	connections int
+	open        map[*websocket.Conn]struct{}
+	commands    []string
+	subs        []*subscription
+}
+
+// subscription is one subscribe_entities on a connection: the entities it
+// asked for (all when empty) and the id its events carry.
+type subscription struct {
+	conn *websocket.Conn
+	id   int
+	ids  map[string]bool
+}
+
+func (sub *subscription) wants(entityID string) bool {
+	return len(sub.ids) == 0 || sub.ids[entityID]
 }
 
 // services are the services Home Assistant 2026.8 provides for each domain
@@ -85,7 +106,7 @@ type Error struct{ Code, Message string }
 // New starts a fake instance with the given entities, areas and devices.
 func New(t *testing.T, entities []Entity, areas []Area, devices []Device) *Server {
 	t.Helper()
-	s := &Server{entities: entities, areas: areas, devices: devices}
+	s := &Server{entities: entities, areas: areas, devices: devices, open: map[*websocket.Conn]struct{}{}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/websocket", s.handle)
 	s.Server = httptest.NewServer(mux)
@@ -115,12 +136,137 @@ func (s *Server) FailServices(code, message string) {
 	s.serviceError = &Error{Code: code, Message: message}
 }
 
+// SetState sets an entity's state and tells every subscription that watches
+// it, as a change; an entity the fake hasn't got yet is added, as an addition.
+// A state that doesn't change anything sends nothing.
+func (s *Server) SetState(entityID, state string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.entities {
+		if s.entities[i].EntityID != entityID {
+			continue
+		}
+		if s.entities[i].State == state {
+			return
+		}
+		s.entities[i].State = state
+		s.push(entityID, map[string]any{"c": map[string]any{entityID: map[string]any{"+": map[string]any{"s": state}}}})
+		return
+	}
+	e := Entity{EntityID: entityID, State: state}
+	s.entities = append(s.entities, e)
+	s.push(entityID, map[string]any{"a": map[string]any{entityID: compressed(e)}})
+}
+
+// RemoveEntity deletes an entity and tells every subscription that watches it.
+func (s *Server) RemoveEntity(entityID string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.entities = slices.DeleteFunc(s.entities, func(e Entity) bool { return e.EntityID == entityID })
+	s.push(entityID, map[string]any{"r": []string{entityID}})
+}
+
+// Drop cuts every open connection, as a Home Assistant restart does.
+func (s *Server) Drop() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for conn := range s.open {
+		conn.CloseNow()
+	}
+}
+
+// Connections returns how many connections have signed in so far.
+func (s *Server) Connections() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.connections
+}
+
+// Attempts returns how many connections have reached the handshake, signed in
+// or not.
+func (s *Server) Attempts() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.attempts
+}
+
+// Subscribers returns how many subscribe_entities subscriptions are live.
+func (s *Server) Subscribers() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.subs)
+}
+
+// Commands returns the type of every command received so far, in order.
+func (s *Server) Commands() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.commands)
+}
+
+// push sends msg as an event to each subscription that watches entityID. It
+// must be called with s.mu held, so events reach a subscriber in order.
+func (s *Server) push(entityID string, event map[string]any) {
+	for _, sub := range s.subs {
+		if sub.wants(entityID) {
+			s.send(sub, event)
+		}
+	}
+}
+
+func (s *Server) send(sub *subscription, event map[string]any) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	wsjson.Write(ctx, sub.conn, map[string]any{"id": sub.id, "type": "event", "event": event})
+}
+
+// compressed is an entity in the compact form of subscribe_entities events.
+func compressed(e Entity) map[string]any {
+	return map[string]any{"s": e.State, "a": orEmpty(e.Attributes)}
+}
+
+// subscribeEntities answers subscribe_entities as Home Assistant does: the
+// result, then one event adding every requested entity that exists, with the
+// registration done first so no later change is missed.
+func (s *Server) subscribeEntities(ctx context.Context, conn *websocket.Conn, id int, msg map[string]any) {
+	sub := &subscription{conn: conn, id: id, ids: map[string]bool{}}
+	if list, ok := msg["entity_ids"].([]any); ok {
+		for _, v := range list {
+			if entityID, ok := v.(string); ok {
+				sub.ids[entityID] = true
+			}
+		}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.subs = append(s.subs, sub)
+	s.reply(ctx, conn, id, nil, nil)
+	added := map[string]any{}
+	for _, e := range s.entities {
+		if sub.wants(e.EntityID) {
+			added[e.EntityID] = compressed(e)
+		}
+	}
+	s.send(sub, map[string]any{"a": added})
+}
+
+// closed forgets a connection and its subscriptions.
+func (s *Server) closed(conn *websocket.Conn) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.open, conn)
+	s.subs = slices.DeleteFunc(s.subs, func(sub *subscription) bool { return sub.conn == conn })
+}
+
 func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 	conn, err := websocket.Accept(w, r, nil)
 	if err != nil {
 		return
 	}
 	defer conn.CloseNow()
+	s.mu.Lock()
+	s.attempts++
+	s.mu.Unlock()
 	ctx := r.Context()
 	if wsjson.Write(ctx, conn, map[string]any{"type": "auth_required", "ha_version": "2026.8.0"}) != nil {
 		return
@@ -140,6 +286,11 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 	if wsjson.Write(ctx, conn, map[string]any{"type": "auth_ok", "ha_version": "2026.8.0"}) != nil {
 		return
 	}
+	s.mu.Lock()
+	s.connections++
+	s.open[conn] = struct{}{}
+	s.mu.Unlock()
+	defer s.closed(conn)
 	lastID := 0
 	for {
 		var msg map[string]any
@@ -152,6 +303,14 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		lastID = int(id)
+		kind, _ := msg["type"].(string)
+		s.mu.Lock()
+		s.commands = append(s.commands, kind)
+		s.mu.Unlock()
+		if kind == "subscribe_entities" {
+			s.subscribeEntities(ctx, conn, lastID, msg)
+			continue
+		}
 		result, e := s.dispatch(msg)
 		if msg["type"] == "call_service" {
 			s.mu.Lock()

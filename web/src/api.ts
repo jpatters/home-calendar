@@ -9,6 +9,7 @@ import type {
   Memory,
   PoolSnapshot,
   ReminderList,
+  RoomLight,
   TideStation,
   Voice,
 } from "./types";
@@ -194,6 +195,10 @@ export function clearAgentReminders(): Promise<AgentAuth> {
 
 export function getReminderLists(): Promise<ReminderList[]> {
   return agentRequest("GET", "/reminders/lists");
+}
+
+export function getRoomLights(): Promise<RoomLight[]> {
+  return agentRequest("GET", "/home-assistant/lights");
 }
 
 export async function geocode(query: string, signal?: AbortSignal): Promise<GeoResult[]> {

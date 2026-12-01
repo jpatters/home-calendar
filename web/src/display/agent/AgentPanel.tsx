@@ -16,6 +16,7 @@ import {
   STAND_Y,
   WANDER_MAX_X,
   WANDER_MIN_X,
+  dimPalette,
   roomRects,
 } from "./sprites/room";
 
@@ -26,6 +27,8 @@ interface Props {
   invented?: InventedHobby[];
   /** The latest games of the followed teams; a win yesterday puts Ziggy in that team's jersey. */
   teamGames?: TeamGame[];
+  /** The kitchen lights are off, so the room is dark. */
+  roomDark?: boolean;
   settings: Pick<Agent, "textInputEnabled" | "quietStart" | "quietEnd" | "voiceDelayMs">;
   onSend?: (text: string) => Promise<void>;
 }
@@ -123,7 +126,15 @@ function pct(n: number, of: number): string {
 
 const NONE_INVENTED: InventedHobby[] = [];
 
-export default function AgentPanel({ agent, weather, invented = NONE_INVENTED, teamGames, settings, onSend }: Props) {
+export default function AgentPanel({
+  agent,
+  weather,
+  invented = NONE_INVENTED,
+  teamGames,
+  roomDark = false,
+  settings,
+  onSend,
+}: Props) {
   const [, setTick] = useState(0);
   const [frame, setFrame] = useState(0);
   const [wander, setWander] = useState(0.5);
@@ -267,6 +278,7 @@ export default function AgentPanel({ agent, weather, invented = NONE_INVENTED, t
     tick: frame,
     blanket: scene.outfit === "christmas" ? "#2e8b57" : "#5b7fd6",
     easel: scene.activity === "paint" ? quarterDone(new Date(now)) : undefined,
+    dark: roomDark,
   });
 
   const bubble =
@@ -279,13 +291,13 @@ export default function AgentPanel({ agent, weather, invented = NONE_INVENTED, t
       viewBox={`0 0 ${CHAR_W} ${charH}`}
       className="agent-character-sprite"
     >
-      <PixelSprite grid={grid} palette={sprite.palette} />
+      <PixelSprite grid={grid} palette={roomDark ? dimPalette(sprite.palette) : sprite.palette} />
     </svg>
   );
 
   return (
     <section className="widget agent-panel" aria-label="Assistant">
-      <div className="agent-room">
+      <div className="agent-room" role="group" aria-label={roomDark ? "Room is dark" : "Room is lit"}>
         <svg viewBox={`0 0 ${ROOM_W} ${ROOM_H}`} className="agent-room-sprite" aria-hidden="true">
           <g shapeRendering="crispEdges">
             {rects.map((r, i) => (

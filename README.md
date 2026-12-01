@@ -88,7 +88,11 @@ private network.
   holidays (from two days before each holiday), wears the jersey of your
   hockey or baseball team the day after it wins (and tells you when you ask
   what he is wearing), and its window shows the time
-  of day and the current weather. Now and then (about one turn in ten, never
+  of day and the current weather. His room is in the kitchen: choose the
+  Home Assistant lights that light it and the room goes dark (the walls,
+  floor and furniture dimmed with a cool night tint, Ziggy a little less,
+  the window as it was) while they are all off, and Ziggy knows it is dark.
+  Now and then (about one turn in ten, never
   in quiet hours) Ziggy ends an answer with a dad joke from
   [icanhazdadjoke.com](https://icanhazdadjoke.com). Optionally, people can tap Ziggy to type a
   message instead of speaking. Ziggy can also search the web (OpenAI's hosted
@@ -299,7 +303,11 @@ is one of `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max`); a blank
 model or unknown effort falls back to the defaults. `quietStart`/`quietEnd`
 (24-hour `HH:MM`, may wrap midnight) are when the character sleeps on screen;
 it still answers if spoken to. `textInputEnabled` adds the tap-to-type box on
-the display. Credentials are **never** stored in the config — it is served to
+the display. `roomLights` is the list of Home Assistant entity ids (lights or
+switches, e.g. `light.kitchen_ceiling`) whose state lights Ziggy's room: it is
+dark on the display while every one that reports a state is off, and lit when
+one is on, when none is chosen, when Home Assistant isn't connected or can't be
+reached, and when every one is `unavailable` or `unknown`. Credentials are **never** stored in the config — it is served to
 every browser without authentication. They live in `secrets.json` next to
 `config.json` — see [Assistant setup](#assistant-setup-ziggy).
 
@@ -367,6 +375,7 @@ assigns IDs, and triggers an immediate refresh.
 | PUT/DELETE | `/api/agent/auth/google`  | Save (`{"json": "..."}`) or clear the Google service account key |
 | PUT/DELETE | `/api/agent/auth/home-assistant` | Connect (`{"url": "...", "token": "..."}`, checked against Home Assistant first) or disconnect Home Assistant |
 | PUT/DELETE | `/api/agent/auth/reminders` | Connect (`{"url": "...", "token": "..."}`, checked against the Mac's Reminders service first) or disconnect Apple Reminders |
+| GET    | `/api/agent/home-assistant/lights` | The exposed lights and switches (`[{"entityId","name","area"}]`), for choosing which ones light Ziggy's room |
 | GET    | `/api/agent/reminders/lists`  | The connected Mac's Reminders lists (`[{"id","title"}]`), for choosing which ones Ziggy can use |
 | GET/POST   | `/api/agent/memories`     | List Ziggy's memories (`{"memories": [...]}`) or add one (`{"text": "..."}`) |
 | PUT/DELETE | `/api/agent/memories/{id}` | Edit (`{"text": "..."}`) or delete a memory |
@@ -516,6 +525,16 @@ key" or "Not connected").
       blind's **Show as** if it's look-only by mistake. Exposed scenes and
       scripts can do anything, so keep any that unlock or open things
       unexposed, along with relays for doors.
+   5. **Ziggy's room (optional).** The display's room can follow the real
+      kitchen lights. Under **Assistant → Lights that light Ziggy's room**
+      (shown once Home Assistant is connected) tick the lights or switches
+      that are the kitchen's lights and press **Save**. Only lights and
+      switches exposed to Assist are listed, so expose them first. The room
+      is dark while every ticked light that reports a state is off, and
+      lit while one is on; with nothing ticked, Home Assistant unreachable,
+      or every ticked light `unavailable`, it stays lit. The server keeps one
+      read-only connection to Home Assistant open for this and reconnects by
+      itself after a restart.
    **Shared lists (optional).** To let Ziggy read the grocery list (or any
    Apple Reminders list), add to it and check things off, run
    `reminders-bridge` on a Mac that stays on and is signed in to the iCloud

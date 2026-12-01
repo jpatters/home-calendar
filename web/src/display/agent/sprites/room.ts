@@ -39,6 +39,8 @@ export interface RoomInput {
   blanket: string;
   /** While Ziggy paints, his easel stands by the window; how much of the picture is done, 0-1. */
   easel?: number;
+  /** The kitchen lights are off: everything but the window's sky and weather is dimmed with a cool night tint. */
+  dark?: boolean;
 }
 
 // The picture on the easel, painted column by column: sky, sun, a green hill.
@@ -85,9 +87,24 @@ function mix(a: string, b: string, t: number): string {
   return `#${((ch(16) << 16) | (ch(8) << 8) | ch(0)).toString(16).padStart(6, "0")}`;
 }
 
-export function roomRects({ sky, conditions, biscuit, tick, blanket, easel }: RoomInput): Rect[] {
+/** The deep blue that colours move toward when the room's lights are off. */
+const DARK_TINT = "#0a1230";
+/** How far the room's colours move toward the tint with the lights off, 0-1. */
+const ROOM_DIM = 0.75;
+/** The same for Ziggy, who stays easier to see than the room. */
+const ZIGGY_DIM = 0.35;
+
+/** Ziggy's colours with the room's lights off. */
+export function dimPalette(palette: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(Object.entries(palette).map(([key, colour]) => [key, mix(colour, DARK_TINT, ZIGGY_DIM)]));
+}
+
+export function roomRects({ sky, conditions, biscuit, tick, blanket, easel, dark }: RoomInput): Rect[] {
   const out: Rect[] = [];
   const px = (x: number, y: number, w: number, h: number, fill: string, opacity?: number) =>
+    out.push({ x, y, w, h, fill: dark ? mix(fill, DARK_TINT, ROOM_DIM) : fill, opacity });
+  // The window's sky and weather are light from outside, so lights off don't dim them.
+  const wpx = (x: number, y: number, w: number, h: number, fill: string, opacity?: number) =>
     out.push({ x, y, w, h, fill, opacity });
   const outline = (x: number, y: number, w: number, h: number) => {
     px(x - 1, y - 1, w + 2, 1, INK);
@@ -104,38 +121,38 @@ export function roomRects({ sky, conditions, biscuit, tick, blanket, easel }: Ro
   const { x, y, w, h } = WIN;
   const covered = COVERED.has(conditions);
   const [top, bottom] = SKY[sky].map((c) => (covered ? mix(c, OVERCAST_GREY, 0.6) : c));
-  for (let i = 0; i < h; i++) px(x, y + i, w, 1, mix(top, bottom, i / (h - 1)));
+  for (let i = 0; i < h; i++) wpx(x, y + i, w, 1, mix(top, bottom, i / (h - 1)));
   const cloud = (cx: number, cy: number, fill: string) => {
-    px(x + cx, y + cy + 2, 11, 3, fill);
-    px(x + cx + 2, y + cy, 6, 2, fill);
+    wpx(x + cx, y + cy + 2, 11, 3, fill);
+    wpx(x + cx + 2, y + cy, 6, 2, fill);
   };
   if (!covered && sky === "night") {
-    for (const [sx, sy] of STARS) px(x + sx, y + sy, 1, 1, (tick + sx) % 23 === 0 ? "#9aa4ff" : "#ffffff");
-    px(x + 21, y + 4, 4, 4, "#f5f0d0");
-    px(x + 23, y + 4, 2, 2, SKY.night[0]);
+    for (const [sx, sy] of STARS) wpx(x + sx, y + sy, 1, 1, (tick + sx) % 23 === 0 ? "#9aa4ff" : "#ffffff");
+    wpx(x + 21, y + 4, 4, 4, "#f5f0d0");
+    wpx(x + 23, y + 4, 2, 2, SKY.night[0]);
     if (conditions === "partly") cloud(17, 6, "#5a628f");
   } else if (!covered && sky === "day") {
-    px(x + 4, y + 4, 5, 5, "#ffd84a");
-    px(x + 3, y + 5, 7, 3, "#ffd84a");
-    px(x + 5, y + 3, 3, 7, "#ffd84a");
-    px(x + 15, y + 8, 9, 3, "#ffffff");
-    px(x + 17, y + 6, 5, 2, "#ffffff");
+    wpx(x + 4, y + 4, 5, 5, "#ffd84a");
+    wpx(x + 3, y + 5, 7, 3, "#ffd84a");
+    wpx(x + 5, y + 3, 3, 7, "#ffd84a");
+    wpx(x + 15, y + 8, 9, 3, "#ffffff");
+    wpx(x + 17, y + 6, 5, 2, "#ffffff");
     if (conditions === "partly") {
       cloud(4, 7, "#ffffff");
       cloud(17, 14, "#eef2f7");
     }
   } else if (!covered && sky === "dusk") {
-    px(x + 8, y + h - 7, 8, 3, "#ffcf6e");
-    px(x + 9, y + h - 9, 6, 2, "#ffcf6e");
+    wpx(x + 8, y + h - 7, 8, 3, "#ffcf6e");
+    wpx(x + 9, y + h - 9, 6, 2, "#ffcf6e");
     if (conditions === "partly") cloud(16, 5, "#c79bb0");
   }
 
   // window: weather
   if (conditions === "overcast" || conditions === "rain" || conditions === "snow" || conditions === "thunder") {
     const fill = conditions === "thunder" ? "#5f6273" : sky === "night" ? "#4b5065" : "#b7bcc8";
-    px(x, y, w, 4, fill);
-    px(x + 3, y + 4, 10, 2, fill);
-    px(x + 16, y + 4, 11, 2, fill);
+    wpx(x, y, w, 4, fill);
+    wpx(x + 3, y + 4, 10, 2, fill);
+    wpx(x + 16, y + 4, 11, 2, fill);
     if (conditions === "overcast") {
       cloud(1, 10, fill);
       cloud(16, 15, fill);
@@ -145,21 +162,21 @@ export function roomRects({ sky, conditions, biscuit, tick, blanket, easel }: Ro
     for (const [dx0, dy0, speed] of DROPS) {
       const dy = (dy0 + tick * 2.2 * speed) % (h - 5);
       const dx = (dx0 + tick * 0.6) % w;
-      px(x + Math.floor(dx), y + 5 + Math.floor(dy), 1, 2, "#dbe9ff");
+      wpx(x + Math.floor(dx), y + 5 + Math.floor(dy), 1, 2, "#dbe9ff");
     }
   }
   if (conditions === "snow") {
     for (const [dx0, dy0, speed] of DROPS) {
       const dy = (dy0 + tick * 0.5 * speed) % (h - 5);
       const dx = (dx0 + Math.sin((tick + dy0) / 6) * 1.5 + w) % w;
-      px(x + Math.floor(dx), y + 5 + Math.floor(dy), 1, 1, "#ffffff");
+      wpx(x + Math.floor(dx), y + 5 + Math.floor(dy), 1, 1, "#ffffff");
     }
-    px(x, y + h - 2, w, 2, "#ffffff");
+    wpx(x, y + h - 2, w, 2, "#ffffff");
   }
   if (conditions === "fog") {
-    for (let i = 0; i < 4; i++) px(x, y + 5 + i * 6 + (((tick >> 3) + i) % 2), w, 3, "#e8ebf0", 0.55);
+    for (let i = 0; i < 4; i++) wpx(x, y + 5 + i * 6 + (((tick >> 3) + i) % 2), w, 3, "#e8ebf0", 0.55);
   }
-  if (conditions === "thunder" && tick % 40 < 2) px(x, y, w, h, "#ffffff");
+  if (conditions === "thunder" && tick % 40 < 2) wpx(x, y, w, h, "#ffffff");
 
   // window: frame and sill
   px(x - 2, y - 2, w + 4, 2, FRAME);

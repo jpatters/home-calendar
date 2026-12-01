@@ -30,6 +30,7 @@ func (s *Server) handlePutConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.restartFetchers(saved)
+	s.applyRoomLights()
 	s.hub.Broadcast(Frame{Type: "config", Config: &saved})
 	writeJSON(w, http.StatusOK, saved)
 }

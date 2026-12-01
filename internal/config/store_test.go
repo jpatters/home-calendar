@@ -38,7 +38,7 @@ func TestReplaceRoundTripsConfig(t *testing.T) {
 		Hockey:  types.Hockey{Enabled: true, TeamAbbr: "TOR", TeamName: "Toronto Maple Leafs"},
 		Pool:    types.Pool{DeviceURL: "http://pool.example"},
 		HotTub:  types.HotTub{Enabled: true, Host: "192.168.1.50"},
-		Agent:   types.Agent{Model: "gpt-6-luna", Effort: "none", HobbyModel: "gpt-6-sol", QuietStart: "23:00", QuietEnd: "06:00", ReminderLists: []string{"groc"}},
+		Agent:   types.Agent{Model: "gpt-6-luna", Effort: "none", HobbyModel: "gpt-6-sol", QuietStart: "23:00", QuietEnd: "06:00", ReminderLists: []string{"groc"}, RoomLights: []string{"light.kitchen"}},
 		Display: types.Display{
 			DefaultView:            "day",
 			CalendarRefreshSeconds: 120,
@@ -411,6 +411,7 @@ func TestAgentIsDisabledWithDefaultsOnConfigWrittenBeforeAgentExisted(t *testing
 		QuietStart:       "22:00",
 		QuietEnd:         "07:00",
 		ReminderLists:    []string{},
+		RoomLights:       []string{},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("agent defaults:\n got=%+v\nwant=%+v", got, want)
@@ -430,6 +431,7 @@ func TestAgentSettingsRoundTrip(t *testing.T) {
 		QuietEnd:         "06:15",
 		VoiceDelayMs:     1500,
 		ReminderLists:    []string{"groc"},
+		RoomLights:       []string{"light.kitchen"},
 	}
 	saved, err := s.Replace(in)
 	if err != nil {
@@ -497,5 +499,29 @@ func TestAgentReminderListsKeepTheChosenListsOnce(t *testing.T) {
 	}
 	if got := saved.Agent.ReminderLists; !slices.Equal(got, []string{"groc", "costco"}) {
 		t.Fatalf("lists = %v, want [groc costco]", got)
+	}
+}
+
+func TestAgentRoomLightsAreAnEmptyListUntilChosen(t *testing.T) {
+	s := openSeeded(t, `{"agent":{"enabled":true}}`)
+	raw, err := json.Marshal(s.Get().Agent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"roomLights":[]`) {
+		t.Fatalf("agent = %s, want roomLights to be []", raw)
+	}
+}
+
+func TestAgentRoomLightsKeepTheChosenLightsOnce(t *testing.T) {
+	s := openSeeded(t, `{}`)
+	in := s.Get()
+	in.Agent.RoomLights = []string{"light.kitchen", " ", " light.kitchen ", "switch.island"}
+	saved, err := s.Replace(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := saved.Agent.RoomLights; !slices.Equal(got, []string{"light.kitchen", "switch.island"}) {
+		t.Fatalf("lights = %v, want [light.kitchen switch.island]", got)
 	}
 }
