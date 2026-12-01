@@ -1,7 +1,7 @@
 import { useEffect, useState, type KeyboardEvent } from "react";
 import type { Agent, AgentSnapshot, AgentState, InventedHobby, WeatherSnapshot } from "../../types";
 import PixelSprite from "./PixelSprite";
-import { sceneFor, type Activity, type Biscuit, type Pose, type TeamGame } from "./scene";
+import { roomLightFor, sceneFor, type Activity, type Biscuit, type Pose, type TeamGame } from "./scene";
 import { jerseyColours } from "./sprites/jerseys";
 import { CHAR_H, CHAR_W, SLEEP_VISIBLE_ROWS, composeCharacter, type Face, type Hold } from "./sprites/character";
 import {
@@ -11,6 +11,7 @@ import {
   CAGE,
   HOBBY_X,
   INVENTED_X,
+  LAMP,
   LOOKOUT_X,
   SLEEP_X,
   SLEEP_Y,
@@ -30,7 +31,7 @@ interface Props {
   invented?: InventedHobby[];
   /** The latest games of the followed teams; a win yesterday puts Ziggy in that team's jersey. */
   teamGames?: TeamGame[];
-  /** The kitchen lights are off, so the room is dark. */
+  /** The kitchen lights are off; the room is also dark, with the lamp off, while Ziggy sleeps in bed. */
   roomDark?: boolean;
   settings: Pick<Agent, "textInputEnabled" | "quietStart" | "quietEnd" | "voiceDelayMs">;
   onSend?: (text: string) => Promise<void>;
@@ -272,6 +273,7 @@ export default function AgentPanel({
 
   const goingToBed = scene.pose === "sleep" && bed !== "inBed";
   const sleeping = scene.pose === "sleep" && !goingToBed;
+  const light = roomLightFor(scene, sleeping, roomDark);
   const sprite = composeCharacter(
     scene.outfit,
     faceFor(goingToBed ? "idle" : pose, frame),
@@ -295,7 +297,8 @@ export default function AgentPanel({
     tick: frame,
     blanket: scene.outfit === "christmas" ? "#2e8b57" : "#5b7fd6",
     easel: scene.activity === "paint" ? quarterDone(new Date(now)) : undefined,
-    dark: roomDark,
+    dark: light.dark,
+    lamp: light.lamp,
   });
 
   const bubble =
@@ -308,13 +311,13 @@ export default function AgentPanel({
       viewBox={`0 0 ${CHAR_W} ${charH}`}
       className="agent-character-sprite"
     >
-      <PixelSprite grid={grid} palette={roomDark ? dimPalette(sprite.palette) : sprite.palette} />
+      <PixelSprite grid={grid} palette={light.dark ? dimPalette(sprite.palette, light.lamp) : sprite.palette} />
     </svg>
   );
 
   return (
     <section className="widget agent-panel" aria-label="Assistant">
-      <div className="agent-room" role="group" aria-label={roomDark ? "Room is dark" : "Room is lit"}>
+      <div className="agent-room" role="group" aria-label={light.dark ? "Room is dark" : "Room is lit"}>
         <svg viewBox={`0 0 ${ROOM_W} ${ROOM_H}`} className="agent-room-sprite" aria-hidden="true">
           <g shapeRendering="crispEdges">
             {rects.map((r, i) => (
@@ -331,6 +334,17 @@ export default function AgentPanel({
             top: pct(CAGE.y, ROOM_H),
             width: pct(CAGE.w, ROOM_W),
             height: pct(CAGE.h, ROOM_H),
+          }}
+        />
+        <div
+          role="group"
+          aria-label={`Lamp is ${light.lamp ? "on" : "off"}`}
+          style={{
+            position: "absolute",
+            left: pct(LAMP.x, ROOM_W),
+            top: pct(LAMP.y, ROOM_H),
+            width: pct(LAMP.w, ROOM_W),
+            height: pct(LAMP.h, ROOM_H),
           }}
         />
         {bubble && <div className="agent-bubble">{bubble}</div>}

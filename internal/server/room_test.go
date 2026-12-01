@@ -91,6 +91,12 @@ func (rs roomServer) connect(t *testing.T, ha *hatest.Server) {
 // chooseLights sets which lights light the room, as admin does.
 func (rs roomServer) chooseLights(t *testing.T, ids ...string) {
 	t.Helper()
+	rs.setAgent(t, func(a *types.Agent) { a.RoomLights = ids })
+}
+
+// setAgent changes the agent's saved config, as admin does.
+func (rs roomServer) setAgent(t *testing.T, change func(*types.Agent)) {
+	t.Helper()
 	resp, err := http.Get(rs.app.URL + "/api/config")
 	if err != nil {
 		t.Fatal(err)
@@ -98,7 +104,7 @@ func (rs roomServer) chooseLights(t *testing.T, ids ...string) {
 	var cfg types.Config
 	json.NewDecoder(resp.Body).Decode(&cfg)
 	resp.Body.Close()
-	cfg.Agent.RoomLights = ids
+	change(&cfg.Agent)
 	raw, _ := json.Marshal(cfg)
 	req, _ := http.NewRequest(http.MethodPut, rs.app.URL+"/api/config", bytes.NewReader(raw))
 	if resp, err := http.DefaultClient.Do(req); err != nil || resp.StatusCode != http.StatusOK {
@@ -377,11 +383,13 @@ func TestZiggyIsToldTheRoomIsDarkOnlyWhileItIs(t *testing.T) {
 	rs := newRoomServer(t)
 	ha := kitchenHome(t)
 	rs.connect(t, ha)
+	// Equal quiet hours never happen, so Ziggy is up whatever time the test runs.
+	rs.setAgent(t, func(a *types.Agent) { a.QuietStart, a.QuietEnd = "00:00", "00:00" })
 	rs.chooseLights(t, "light.kitchen")
 	eventually(t, "the server to watch the light", watching(ha, 1))
 	conn, ctx := dialWS(t, rs.app)
 	readFrame(t, ctx, conn)
-	const sentence = "The kitchen lights are off, so your room is dark."
+	const sentence = "The kitchen lights are off, so your room is dark and your lamp is on."
 
 	postConverse(t, rs.app, `{"conversation_id":"lit","query":"hello"}`)
 	ha.SetState("light.kitchen", "off")

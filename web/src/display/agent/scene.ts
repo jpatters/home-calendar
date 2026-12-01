@@ -419,6 +419,26 @@ function windFor(weather: WeatherSnapshot | null): Wind {
   return kmh >= BREEZE_KMH ? "breeze" : "calm";
 }
 
+/** How Ziggy's room is lit: whether it is dark, and whether his lamp is on. */
+export interface RoomLight {
+  dark: boolean;
+  lamp: boolean;
+}
+
+/**
+ * The room light and the lamp. Asleep in bed, the room is dark and the lamp
+ * off, whatever the kitchen lights are. Up at night (woken, or on his way
+ * back to bed) the room is dark and the lamp on, whatever the kitchen lights
+ * are. Otherwise the room is dark when the kitchen lights are off, and then
+ * the lamp is on; with the lights on or not configured the room is lit and
+ * the lamp off. Mirrors the sentence in `situation` (internal/agent).
+ */
+export function roomLightFor(scene: Pick<Scene, "activity">, inBed: boolean, kitchenDark: boolean): RoomLight {
+  if (inBed) return { dark: true, lamp: false };
+  const dark = kitchenDark || scene.activity === null;
+  return { dark, lamp: dark };
+}
+
 /** The months (from 0 for January) the tree outside the window is bare. */
 const BARE_MONTHS = [11, 0, 1];
 

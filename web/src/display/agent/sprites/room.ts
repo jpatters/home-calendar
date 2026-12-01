@@ -21,6 +21,12 @@ export const HOBBY_X = { read: 40, game: 56, paint: 15, music: 28, cheer: BEDSID
 export const INVENTED_X = { rug: 48, window: 15, middle: 30 } as const;
 /** Where Biscuit's cage stands on the shelf, outline included. */
 export const CAGE = { x: 79, y: 12, w: 24, h: 16 } as const;
+/**
+ * Where Ziggy's lamp stands, outline included: a table lamp on a small bracket
+ * shelf on the wall between the calendar and Biscuit's shelf, above where
+ * Ziggy stands.
+ */
+export const LAMP = { x: 66, y: 13, w: 9, h: 14 } as const;
 /** Top-left of Ziggy's head on the pillow when asleep. */
 export const SLEEP_X = 82;
 export const SLEEP_Y = 31;
@@ -46,8 +52,10 @@ export interface RoomInput {
   blanket: string;
   /** While Ziggy paints, his easel stands by the window; how much of the picture is done, 0-1. */
   easel?: number;
-  /** The kitchen lights are off: everything but the window's sky and weather is dimmed with a cool night tint. */
+  /** The room is dark: everything but the window's sky and weather is dimmed with a cool night tint. */
   dark?: boolean;
+  /** Ziggy's lamp is on: its shade is lit and a warm glow spreads around it, and a dark room is dimmed less. */
+  lamp?: boolean;
 }
 
 // The picture on the easel, painted column by column: sky, sun, a green hill.
@@ -116,16 +124,40 @@ const DARK_TINT = "#0a1230";
 const ROOM_DIM = 0.75;
 /** The same for Ziggy, who stays easier to see than the room. */
 const ZIGGY_DIM = 0.35;
+/** The same for the room and for Ziggy with his lamp on, which gives a bit of light. */
+const ROOM_DIM_LAMP = 0.5;
+const ZIGGY_DIM_LAMP = 0.15;
 
-/** Ziggy's colours with the room's lights off. */
-export function dimPalette(palette: Record<string, string>): Record<string, string> {
-  return Object.fromEntries(Object.entries(palette).map(([key, colour]) => [key, mix(colour, DARK_TINT, ZIGGY_DIM)]));
+/** The lamp's shade, unlit and lit: three rows and a darker rim. */
+const SHADE_OFF = ["#a89c78", "#8a7a52"];
+const SHADE_ON = ["#ffe9a8", "#ffd36b"];
+/** The lamp's shade rows from the top, as a left offset and a width within `LAMP`. */
+const SHADE_ROWS = [
+  [3, 3],
+  [2, 5],
+  [1, 7],
+  [0, 9],
+];
+/** The glow around a lit lamp: warm discs stacked from wide and faint to small and strong, around the shade. */
+const GLOW_COLOR = "#ffc25a";
+const GLOW_LAYERS = [
+  { radius: 22, opacity: 0.05 },
+  { radius: 16, opacity: 0.07 },
+  { radius: 11, opacity: 0.1 },
+  { radius: 6, opacity: 0.14 },
+];
+
+/** Ziggy's colours with the room's lights off, or with them off and his lamp on. */
+export function dimPalette(palette: Record<string, string>, lamp = false): Record<string, string> {
+  const dim = lamp ? ZIGGY_DIM_LAMP : ZIGGY_DIM;
+  return Object.fromEntries(Object.entries(palette).map(([key, colour]) => [key, mix(colour, DARK_TINT, dim)]));
 }
 
-export function roomRects({ sky, conditions, wind, leaves, biscuit, tick, blanket, easel, dark }: RoomInput): Rect[] {
+export function roomRects({ sky, conditions, wind, leaves, biscuit, tick, blanket, easel, dark, lamp }: RoomInput): Rect[] {
   const out: Rect[] = [];
+  const roomDim = lamp ? ROOM_DIM_LAMP : ROOM_DIM;
   const px = (x: number, y: number, w: number, h: number, fill: string, opacity?: number) =>
-    out.push({ x, y, w, h, fill: dark ? mix(fill, DARK_TINT, ROOM_DIM) : fill, opacity });
+    out.push({ x, y, w, h, fill: dark ? mix(fill, DARK_TINT, roomDim) : fill, opacity });
   // The window's sky and weather are light from outside, so lights off don't dim them.
   const wpx = (x: number, y: number, w: number, h: number, fill: string, opacity?: number) =>
     out.push({ x, y, w, h, fill, opacity });
@@ -234,6 +266,20 @@ export function roomRects({ sky, conditions, wind, leaves, biscuit, tick, blanke
   for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) px(cx + 2 + c * 3, cy + 5 + r * 2, 2, 1, "#b7bcc8");
   px(cx + 5, cy + 7, 2, 1, "#d83b3b");
   px(cx + 6, cy - 2, 2, 2, INK);
+
+  // lamp on a bracket shelf: the shade is lit when the lamp is on, so the dark does not dim it
+  const [shadeFill, rimFill] = lamp ? SHADE_ON : SHADE_OFF;
+  const shade = lamp ? wpx : px;
+  SHADE_ROWS.forEach(([dx, width], r) =>
+    shade(LAMP.x + dx, LAMP.y + r, width, 1, r === SHADE_ROWS.length - 1 ? rimFill : shadeFill),
+  );
+  px(LAMP.x + 4, LAMP.y + 4, 1, 5, "#5c3820");
+  px(LAMP.x + 3, LAMP.y + 9, 3, 1, "#5c3820");
+  px(LAMP.x + 2, LAMP.y + 10, 5, 1, "#5c3820");
+  px(LAMP.x, LAMP.y + 11, LAMP.w, 1, "#7a4a2a");
+  px(LAMP.x, LAMP.y + 12, LAMP.w, 1, "#5c3820");
+  px(LAMP.x + 1, LAMP.y + 13, 1, 1, "#5c3820");
+  px(LAMP.x + 7, LAMP.y + 13, 1, 1, "#5c3820");
 
   // floor and rug
   px(0, FLOOR_Y, ROOM_W, ROOM_H - FLOOR_Y, "#a8714a");
@@ -379,6 +425,22 @@ export function roomRects({ sky, conditions, wind, leaves, biscuit, tick, blanke
     PICTURE.forEach((row, r) =>
       [...row].forEach((ch, c) => c < done && px(ex + 1 + c, ey + 1 + r, 1, 1, PICTURE_COLORS[ch])),
     );
+  }
+
+  // the lamp's glow, over everything else in the room but the window, which it does not reach
+  if (lamp) {
+    const cx = LAMP.x + 4;
+    const cy = LAMP.y + 4;
+    for (const { radius, opacity } of GLOW_LAYERS) {
+      for (let dy = -radius; dy <= radius; dy++) {
+        const y = cy + dy;
+        if (y < 0 || y >= ROOM_H) continue;
+        const half = Math.floor(Math.sqrt(radius * radius - dy * dy));
+        const left = Math.max(0, cx - half);
+        const right = Math.min(ROOM_W, cx + half + 1);
+        out.push({ x: left, y, w: right - left, h: 1, fill: GLOW_COLOR, opacity });
+      }
+    }
   }
 
   return out;
