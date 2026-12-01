@@ -138,7 +138,7 @@ func TestBiscuitIsMostlyOnHerWheelAtNightAndNapsByDay(t *testing.T) {
 func biscuitTurn(t *testing.T, at time.Time) (opening, turn string) {
 	t.Helper()
 	fake := newFakeOpenAI(t, text("resp_1", "ok"))
-	a, clk := newAgent(t, fake, nil)
+	a, clk := newAgent(t, fake, func(o *agent.Options) { o.Location = at.Location() })
 	clk.mu.Lock()
 	clk.now = at
 	clk.mu.Unlock()
