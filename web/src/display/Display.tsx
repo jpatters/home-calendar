@@ -29,8 +29,9 @@ import { converse } from "./agent/agentApi";
 import EventModal from "./EventModal";
 import DayModal from "./DayModal";
 import ScreenModal from "./ScreenModal";
+import TimerBar from "./TimerBar";
 import { reloadPage } from "../browser";
-import { closeScreen, putLayout } from "../api";
+import { closeScreen, dismissTimer, putLayout } from "../api";
 import { usePreservedScroll } from "./usePreservedScroll";
 import {
   applyLayout,
@@ -252,6 +253,12 @@ export default function Display({ live }: Props) {
     closeScreen().catch(() => {});
   };
 
+  const dismissEndedTimer = (id: string) => {
+    // Failures are ignored; the server's timers frames carry its state, and it
+    // removes an ended timer by itself after a few minutes.
+    dismissTimer(id).catch(() => {});
+  };
+
   const ctx: DisplayContextValue = {
     live,
     openWeather: () => setWeatherOpen(true),
@@ -285,6 +292,7 @@ export default function Display({ live }: Props) {
             <span className={live.connected ? "dot ok" : "dot bad"} />
             {live.connected ? "live" : "reconnecting…"}
           </div>
+          <TimerBar timers={live.timers} onDismiss={dismissEndedTimer} />
           <div className="status-actions">
             {saveError && (
               <span className="layout-error" role="alert">

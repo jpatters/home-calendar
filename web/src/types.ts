@@ -120,6 +120,32 @@ export interface Agent {
   reminderLists: string[];
   /** Entity ids of the Home Assistant lights whose state lights Ziggy's room. */
   roomLights: string[];
+  /** Entity id of the Home Assistant voice device that says when a timer ends; "" for none. */
+  announceDevice: string;
+}
+
+/** A Home Assistant voice device (assist_satellite) that can announce timers. */
+export interface Satellite {
+  entityId: string;
+  name: string;
+}
+
+/** A timer Ziggy set; a reminder is a timer with a message. */
+export interface Timer {
+  id: string;
+  label?: string;
+  message?: string;
+  /** When it ends. */
+  due: string;
+  created: string;
+  /** When it ended; absent while it runs. */
+  ended?: string;
+}
+
+/** Every timer, with the server's time when the list was sent. */
+export interface Timers {
+  now: string;
+  timers: Timer[];
 }
 
 /** Ziggy's room as the display draws it: dark when the kitchen lights are off. */
@@ -391,6 +417,7 @@ export type WSFrame =
       screen?: ScreenCard;
       hobbies?: InventedHobby[];
       room?: Room;
+      timers?: Timers;
     }
   | { type: "calendar"; events: CalendarEvent[] }
   | { type: "weather"; weather: WeatherSnapshot | null }
@@ -404,4 +431,5 @@ export type WSFrame =
   | { type: "screen"; screen?: ScreenCard }
   | { type: "hobbies"; hobbies?: InventedHobby[] }
   | { type: "room"; room?: Room }
+  | { type: "timers"; timers?: Timers }
   | { type: "config"; config: Config };

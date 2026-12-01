@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { useLiveData } from "./useLiveData";
-import type { InventedHobby, ScreenCard } from "./types";
+import type { InventedHobby, ScreenCard, Timer } from "./types";
 
 class FakeWebSocket {
   static last: FakeWebSocket | null = null;
@@ -123,6 +123,46 @@ describe("useLiveData invented hobbies", () => {
     expect(result.current.hobbies).toEqual([hobby, second]);
     FakeWebSocket.last!.receive({ type: "hobbies", hobbies: [] });
     expect(result.current.hobbies).toEqual([]);
+  });
+});
+
+const pasta: Timer = {
+  id: "t1",
+  label: "pasta",
+  due: "2026-12-01T17:08:00Z",
+  created: "2026-12-01T17:00:00Z",
+};
+
+describe("useLiveData timers", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  test("starts with none", () => {
+    const { result } = renderHook(() => useLiveData());
+    expect(result.current.timers).toEqual({ list: [], serverOffsetMs: 0 });
+  });
+
+  test("takes the timers from a snapshot frame, with how far the server's clock is ahead of this one", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-01T16:59:30Z"));
+    const { result } = renderHook(() => useLiveData());
+    FakeWebSocket.last!.receive(snapshot({ timers: { now: "2026-12-01T17:00:00Z", timers: [pasta] } }));
+    expect(result.current.timers).toEqual({ list: [pasta], serverOffsetMs: 30_000 });
+  });
+
+  test("a timers frame replaces them, and a snapshot without timers clears them", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-01T17:01:00Z"));
+    const { result } = renderHook(() => useLiveData());
+    FakeWebSocket.last!.receive(snapshot({ timers: { now: "2026-12-01T17:00:00Z", timers: [pasta] } }));
+    const ended = { ...pasta, ended: "2026-12-01T17:08:00Z" };
+    FakeWebSocket.last!.receive({ type: "timers", timers: { now: "2026-12-01T17:08:00Z", timers: [ended] } });
+    expect(result.current.timers).toEqual({ list: [ended], serverOffsetMs: 7 * 60_000 });
+    FakeWebSocket.last!.receive({ type: "agent", agent: null });
+    expect(result.current.timers.list).toEqual([ended]);
+    FakeWebSocket.last!.receive(snapshot());
+    expect(result.current.timers).toEqual({ list: [], serverOffsetMs: 0 });
   });
 });
 
