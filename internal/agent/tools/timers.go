@@ -67,7 +67,7 @@ func setTimer(d Deps) agent.Tool {
 		schema: object(map[string]any{
 			"seconds": nullable("integer", "How long the timer runs, in seconds, or null when at is given."),
 			"at":      nullable("string", `The local time it ends, as "YYYY-MM-DDTHH:MM", or null when seconds is given.`),
-			"label":   nullable("string", `A short name for the timer, like "pasta", without the word timer; or null.`),
+			"label":   nullable("string", `A short name for the timer, like "pasta", without the word timer: at most 24 letters, digits, spaces, apostrophes and hyphens; or null. Anything longer goes in message.`),
 			"message": nullable("string", `For a reminder, what to remind them of, like "take out the chicken"; or null for a plain timer.`),
 		}),
 		fn: func(ctx context.Context, a setTimerArgs) (any, error) {

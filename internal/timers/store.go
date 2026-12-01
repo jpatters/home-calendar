@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/jpatters/home-calendar/internal/types"
@@ -25,7 +26,7 @@ const (
 	MaxAhead = 24 * time.Hour
 	// MaxLabelLen and MaxMessageLen are the longest a label and a reminder's
 	// message may be, in characters.
-	MaxLabelLen   = 40
+	MaxLabelLen   = 24
 	MaxMessageLen = 150
 	// ShowEndedFor is how long an ended timer stays before it is removed.
 	ShowEndedFor = 5 * time.Minute
@@ -51,18 +52,27 @@ func invalid(format string, args ...any) error {
 	return &InvalidError{msg: fmt.Sprintf(format, args...)}
 }
 
-// Announcement is the sentence said aloud when t ends.
+// Announcement is the sentence said aloud when t ends: one sentence with one
+// full stop at the end, whatever punctuation the message ended with.
 func Announcement(t types.Timer) string {
-	switch {
-	case t.Message != "":
-		if strings.ContainsAny(t.Message[len(t.Message)-1:], ".!?") {
-			return "Reminder: " + t.Message
-		}
-		return "Reminder: " + t.Message + "."
-	case t.Label != "":
+	if message := trimEnd(t.Message); message != "" {
+		return "Reminder: " + message + "."
+	}
+	if t.Label != "" {
 		return "Your " + t.Label + " timer is done."
 	}
 	return "Your timer is done."
+}
+
+// sentenceEnds are the marks that can end a phrase; they are dropped from
+// the end of a message or label before it goes into a sentence.
+const sentenceEnds = ".,:;…!?"
+
+// trimEnd drops trailing sentenceEnds and white space.
+func trimEnd(s string) string {
+	return strings.TrimRightFunc(s, func(r rune) bool {
+		return unicode.IsSpace(r) || strings.ContainsRune(sentenceEnds, r)
+	})
 }
 
 type fileData struct {
@@ -108,14 +118,15 @@ func (s *Store) List() []types.Timer {
 	return append([]types.Timer{}, s.data.Timers...)
 }
 
-// Add sets a timer that ends at due, set at now. Label and message are kept on
-// one line, and a label loses a trailing "timer". A timer must end between
-// MinAhead and MaxAhead after now, and at most MaxRunning can run.
+// Add sets a timer that ends at due, set at now. The label must be a short
+// name (see cleanLabel); the message is kept on one line. A timer must end
+// between MinAhead and MaxAhead after now, and at most MaxRunning can run.
 func (s *Store) Add(label, message string, due, now time.Time) (types.Timer, error) {
-	label, message = cleanLabel(label), oneLine(message)
+	label, ok := cleanLabel(label)
+	message = oneLine(message)
 	switch {
-	case utf8.RuneCountInString(label) > MaxLabelLen:
-		return types.Timer{}, invalid("A timer's label can be at most %d characters.", MaxLabelLen)
+	case !ok:
+		return types.Timer{}, invalid("A timer's label has to be a short name like \"pasta\": at most %d letters, digits, spaces, apostrophes and hyphens. Put anything longer in the message.", MaxLabelLen)
 	case utf8.RuneCountInString(message) > MaxMessageLen:
 		return types.Timer{}, invalid("A reminder's message can be at most %d characters.", MaxMessageLen)
 	case due.Sub(now) < MinAhead:
@@ -218,17 +229,23 @@ func (s *Store) Tick(now time.Time) (ended, removed []types.Timer, err error) {
 // errUnchanged tells update that there is nothing to save.
 var errUnchanged = errors.New("unchanged")
 
-// cleanLabel keeps a label on one line without a trailing "timer", since the
-// announcement says "Your <label> timer is done."
-func cleanLabel(label string) string {
-	label = oneLine(label)
-	if strings.EqualFold(label, "timer") {
-		return ""
+// cleanLabel makes a label a short name for "Your <label> timer is done.":
+// white space is collapsed to single spaces, trailing sentenceEnds are
+// dropped, and so is a trailing word "timer" or "timers". It reports false
+// when what is left has anything but letters (with their accents), digits,
+// spaces, apostrophes and hyphens, or is longer than MaxLabelLen.
+func cleanLabel(label string) (string, bool) {
+	label = trimEnd(oneLine(label))
+	words := strings.Split(label, " ")
+	if last := words[len(words)-1]; strings.EqualFold(last, "timer") || strings.EqualFold(last, "timers") {
+		label = strings.Join(words[:len(words)-1], " ")
 	}
-	if n := len(label) - len(" timer"); n > 0 && strings.EqualFold(label[n:], " timer") {
-		return label[:n]
+	for _, r := range label {
+		if !unicode.IsLetter(r) && !unicode.IsMark(r) && !unicode.IsDigit(r) && !strings.ContainsRune(" '’-", r) {
+			return "", false
+		}
 	}
-	return label
+	return label, utf8.RuneCountInString(label) <= MaxLabelLen
 }
 
 func oneLine(s string) string {

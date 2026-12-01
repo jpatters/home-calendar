@@ -94,10 +94,61 @@ func TestLabelsAndMessagesAreKeptOnOneLine(t *testing.T) {
 func TestALabelDoesNotSayTimerTwice(t *testing.T) {
 	s := open(t, t.TempDir())
 
-	for label, want := range map[string]string{"pasta timer": "pasta", "Pasta Timer": "Pasta", "timer": "", "egg timers": "egg timers"} {
+	for label, want := range map[string]string{"pasta timer": "pasta", "pasta timer.": "pasta", "Pasta Timer": "Pasta", "pasta timers": "pasta", "timer": "", "Timers": "", "egg timers": "egg", "timekeeper": "timekeeper"} {
 		if tm := add(t, s, label, "", time.Minute); tm.Label != want {
 			t.Errorf("label %q kept as %q, want %q", label, tm.Label, want)
 		}
+	}
+}
+
+func TestALabelIsCleanedToAShortName(t *testing.T) {
+	for label, want := range map[string]string{
+		"pasta.":                         "pasta",
+		"pasta!":                         "pasta",
+		"pasta,":                         "pasta",
+		"pasta …":                        "pasta",
+		"pasta\nsauce":                   "pasta sauce",
+		"  big   pot  ":                  "big pot",
+		"crème brûlée":                   "crème brûlée",
+		"cre\u0300me bru\u0302le\u0301e": "cre\u0300me bru\u0302le\u0301e",
+		"Grandma's pie":                  "Grandma's pie",
+		"Grandma’s pie":                  "Grandma’s pie",
+		"half-time":                      "half-time",
+		"oven 2":                         "oven 2",
+		"お茶":                             "お茶",
+		"Kartoffelsuppe":                 "Kartoffelsuppe",
+	} {
+		if tm := add(t, open(t, t.TempDir()), label, "", time.Minute); tm.Label != want {
+			t.Errorf("label %q kept as %q, want %q", label, tm.Label, want)
+		}
+	}
+}
+
+func TestALabelThatIsntAShortNameIsRefused(t *testing.T) {
+	s := open(t, t.TempDir())
+
+	for _, label := range []string{
+		"pasta, then the sauce",
+		"pasta. drain it",
+		"drain it! now",
+		"pasta?sauce",
+		"pasta: al dente",
+		"pasta (al dente)",
+		"pasta & sauce",
+		"<b>pasta</b>",
+		"pasta 🍝",
+		"take out the chicken now please",
+		strings.Repeat("a", timers.MaxLabelLen+1),
+	} {
+		_, err := s.Add(label, "", noon.Add(time.Minute), noon)
+
+		var invalid *timers.InvalidError
+		if !errors.As(err, &invalid) || !strings.Contains(err.Error(), "short name") || !strings.Contains(err.Error(), "message") {
+			t.Errorf("Add(%q) err = %v, want a sentence asking for a short name and the rest in the message", label, err)
+		}
+	}
+	if list := s.List(); len(list) != 0 {
+		t.Errorf("timers were set: %+v", list)
 	}
 }
 
@@ -370,7 +421,17 @@ func TestTheAnnouncementIsAFixedSentence(t *testing.T) {
 		want  string
 	}{
 		{types.Timer{Message: "take out the chicken"}, "Reminder: take out the chicken."},
-		{types.Timer{Label: "pasta", Message: "drain it!"}, "Reminder: drain it!"},
+		{types.Timer{Label: "pasta", Message: "drain it!"}, "Reminder: drain it."},
+		{types.Timer{Message: "call Mom,"}, "Reminder: call Mom."},
+		{types.Timer{Message: "call Mom:"}, "Reminder: call Mom."},
+		{types.Timer{Message: "call Mom;"}, "Reminder: call Mom."},
+		{types.Timer{Message: "call Mom…"}, "Reminder: call Mom."},
+		{types.Timer{Message: "call Mom!"}, "Reminder: call Mom."},
+		{types.Timer{Message: "call Mom?"}, "Reminder: call Mom."},
+		{types.Timer{Message: "call Mom."}, "Reminder: call Mom."},
+		{types.Timer{Message: "call Mom ?!"}, "Reminder: call Mom."},
+		{types.Timer{Message: "call Mom..."}, "Reminder: call Mom."},
+		{types.Timer{Label: "pasta", Message: "!!!"}, "Your pasta timer is done."},
 		{types.Timer{Label: "pasta"}, "Your pasta timer is done."},
 		{types.Timer{}, "Your timer is done."},
 	} {

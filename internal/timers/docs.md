@@ -26,11 +26,11 @@ Path: @/internal/timers
 
 - Modelled on @/internal/diary: `Open` (missing file = no timers; unreadable or corrupt fails, leaving the file untouched), `update` applies a change to a copy under the mutex, saves (temp file in the same directory, 0600, fsync, rename) and only then swaps it in, so a failed save changes nothing.
 - File: `{"nextId": 3, "timers": [{"id": "t3", "label": "pasta", "due": "...", "created": "...", "ended": "..."}]}`. Ids are `t<n>` from `nextId`, never reused. The list is kept in due order.
-- `Add(label, message, due, now)` keeps label and message on one line, drops a trailing " timer" from the label (the announcement adds it) and a label that is just "timer", and refuses with a `*InvalidError` sentence:
+- `Add(label, message, due, now)` keeps the message on one line and makes the label a short name for "Your <label> timer is done." (`cleanLabel`, so every caller gets the rule): white space (line breaks included) collapses to single spaces; trailing `. , : ; … ! ?` and spaces are dropped; then a trailing word "timer" or "timers" (any case) is dropped, so "pasta timer", "pasta timer." and "Pasta Timers" become "pasta" / "Pasta" and "timer" alone becomes no label. What is left may hold only letters of any language (with their combining accents, `unicode.IsLetter` / `IsMark`), digits (`unicode.IsDigit`), spaces, apostrophes (`'` and `’`) and hyphens (`-`), and at most `MaxLabelLen` (24) characters. Accepted: "pasta", "pasta!" → "pasta", "pasta<line break>sauce" → "pasta sauce", "crème brûlée", "Grandma's pie", "half-time", "oven 2", "お茶". Refused: "pasta, then the sauce", "pasta. drain it", "pasta (al dente)", "pasta & sauce", "pasta 🍝", anything over 24 characters. Refusals are a `*InvalidError` sentence:
 
 | Rule | Sentence |
 |---|---|
-| label over `MaxLabelLen` (40) characters | "A timer's label can be at most 40 characters." |
+| label that isn't a short name, as above | "A timer's label has to be a short name like "pasta": at most 24 letters, digits, spaces, apostrophes and hyphens. Put anything longer in the message." |
 | message over `MaxMessageLen` (150) | "A reminder's message can be at most 150 characters." |
 | due less than `MinAhead` (5 s) after now | "A timer has to end at least 5 seconds from now." |
 | due more than `MaxAhead` (24 h) after now | "Timers and reminders can only be up to 24 hours ahead. Anything later belongs in the calendar or on a Reminders list." |
@@ -38,7 +38,7 @@ Path: @/internal/timers
 
 - `Cancel(id)` removes a running or ended timer and returns it; `Dismiss(id)` removes only an ended one (`ErrRunning` for a running one); both are `ErrNotFound` for an unknown id.
 - `Tick(now)` brings everything up to now in ONE save and returns what changed: a running timer whose due time has come gets `Ended = now` and is returned in `ended`, unless it is more than `MaxLate` (15 min) late, when it is removed and returned in `removed`; an ended timer is removed `ShowEndedFor` (5 min) after it ended. Nothing to change means no save. When the save fails, nothing changes and nothing is returned as ended.
-- `Announcement(t)`: with a message "Reminder: <message>." (no extra full stop when it already ends in `.`, `!` or `?`), else with a label "Your <label> timer is done.", else "Your timer is done."
+- `Announcement(t)`: with a message "Reminder: <message>.", where trailing `. , : ; … ! ?` and white space are dropped from the message before the one full stop is added ("call Mom,", "call Mom!" and "call Mom..." all give "Reminder: call Mom."); else (no message, or one that is only those marks) with a label "Your <label> timer is done.", else "Your timer is done." Labels saved before the label rule existed are said as they are.
 
 ### Things to Know
 

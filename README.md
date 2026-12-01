@@ -695,8 +695,9 @@ stored in `diary.json` next to `config.json`, readable only by the server's
 user and never sent to the displays; back it up with `config.json`.
 
 **Timers.** <a id="timers"></a>Ziggy sets a timer for a number of seconds or
-until a local time, with an optional name ("pasta") and, for a reminder, what
-to remind you of. A timer must end between 5 seconds and 24 hours from now,
+until a local time, with an optional short name ("pasta": at most 24 letters,
+digits, spaces, apostrophes and hyphens) and, for a reminder, what to remind
+you of. A timer must end between 5 seconds and 24 hours from now,
 and at most ten run at once; for anything later he points you to the calendar
 or a Reminders list. Each turn he is told the running timers and the time left,
 so "how long is left?" is answered at once; when several could match, he asks

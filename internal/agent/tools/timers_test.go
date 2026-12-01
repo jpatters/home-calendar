@@ -133,6 +133,7 @@ func TestSetTimerRefusesWithASentence(t *testing.T) {
 		{"just a date", `{"seconds":null,"at":"2026-12-01","label":null,"message":null}`, "time"},
 		{"a time that can't be read", `{"seconds":null,"at":"five o'clock","label":null,"message":null}`, "can't read"},
 		{"an over-long label", `{"seconds":60,"at":null,"label":"` + strings.Repeat("a", 41) + `","message":null}`, "label"},
+		{"a sentence for a label", `{"seconds":60,"at":null,"label":"pasta, then drain it","message":null}`, "message"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
