@@ -64,6 +64,8 @@ export function buildConfig(
       hobbyModel: "gpt-6.2-astra",
       effort: "low",
       persona: overrides.agentPersona ?? "ziggy",
+      personaVoices: { ziggy: "", callcentre: "uBy7Ka07RtFbWRbno0s3" },
+      voicePipeline: "",
       textInputEnabled: overrides.agentTextInputEnabled ?? false,
       quietStart: "22:00",
       quietEnd: "07:00",

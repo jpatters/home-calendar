@@ -13,6 +13,8 @@ function agentConfig(overrides: Partial<Agent> = {}): Agent {
     hobbyModel: "gpt-6.2-astra",
     effort: "low",
     persona: "ziggy",
+    personaVoices: { ziggy: "", callcentre: "uBy7Ka07RtFbWRbno0s3" },
+    voicePipeline: "",
     textInputEnabled: false,
     quietStart: "22:00",
     quietEnd: "07:00",
@@ -107,6 +109,11 @@ function defaultRoutes(): Record<string, Handler> {
       json([
         { entityId: "assist_satellite.den", name: "Den" },
         { entityId: "assist_satellite.kitchen_voice", name: "Kitchen Voice" },
+      ]),
+    "GET /api/agent/home-assistant/pipelines": () =>
+      json([
+        { id: "01kitchen", name: "Kitchen", voice: "ziggyVoice123" },
+        { id: "02office", name: "Office", voice: "officeVoice" },
       ]),
     "PUT /api/config": (init) => new Response(String(init?.body), { status: 200 }),
   };
@@ -767,6 +774,86 @@ describe("AssistantPanel connection", () => {
     });
   });
 
+  describe("Personality voices", () => {
+    const LEGEND = "Personality voices";
+    const homeAssistant = { set: true, url: "http://ha.local:8123" };
+
+    function pipeline(fieldset: ReturnType<typeof group>) {
+      return fieldset.getByRole("combobox", { name: "Voice pipeline" }) as HTMLSelectElement;
+    }
+
+    test("aren't offered until Home Assistant is connected", async () => {
+      renderPanel();
+      await waitFor(() => group("Home Assistant"));
+      expect(screen.queryByRole("group", { name: LEGEND })).toBeNull();
+      expect(requests("GET", "/api/agent/home-assistant/pipelines")).toHaveLength(0);
+    });
+
+    test("offers each pipeline and none, and shows each personality's voice ID", async () => {
+      auth = agentAuth({ homeAssistant });
+      renderPanel();
+      const voices = await waitFor(() => group(LEGEND));
+      await voices.findByRole("option", { name: "Kitchen" });
+
+      expect(Array.from(pipeline(voices).options).map((o) => [o.value, o.textContent])).toEqual([
+        ["", "None: set the voice in Home Assistant"],
+        ["01kitchen", "Kitchen"],
+        ["02office", "Office"],
+      ]);
+      expect((voices.getByRole("textbox", { name: "Ziggy's voice ID" }) as HTMLInputElement).value).toBe("");
+      expect((voices.getByRole("textbox", { name: "Vikram's voice ID" }) as HTMLInputElement).value).toBe(
+        "uBy7Ka07RtFbWRbno0s3",
+      );
+      expect(voices.getByText(/every voice device that uses it/)).toBeTruthy();
+    });
+
+    test("choosing a pipeline fills in Ziggy's voice from it when Ziggy has none", async () => {
+      auth = agentAuth({ homeAssistant });
+      const captured = renderPanel();
+      const voices = await waitFor(() => group(LEGEND));
+      await voices.findByRole("option", { name: "Kitchen" });
+
+      fireEvent.change(pipeline(voices), { target: { value: "01kitchen" } });
+
+      expect(captured()?.voicePipeline).toBe("01kitchen");
+      expect(captured()?.personaVoices).toEqual({ ziggy: "ziggyVoice123", callcentre: "uBy7Ka07RtFbWRbno0s3" });
+    });
+
+    test("choosing a pipeline keeps a voice Ziggy already has", async () => {
+      auth = agentAuth({ homeAssistant });
+      const captured = renderPanel(agentConfig({ personaVoices: { ziggy: "mine", callcentre: "" } }));
+      const voices = await waitFor(() => group(LEGEND));
+      await voices.findByRole("option", { name: "Kitchen" });
+
+      fireEvent.change(pipeline(voices), { target: { value: "01kitchen" } });
+
+      expect(captured()?.personaVoices).toEqual({ ziggy: "mine", callcentre: "" });
+    });
+
+    test("editing a voice ID changes that personality's voice", async () => {
+      auth = agentAuth({ homeAssistant });
+      const captured = renderPanel();
+      const voices = await waitFor(() => group(LEGEND));
+
+      fireEvent.change(voices.getByRole("textbox", { name: "Vikram's voice ID" }), { target: { value: "newVoice" } });
+
+      expect(captured()?.personaVoices).toEqual({ ziggy: "", callcentre: "newVoice" });
+    });
+
+    test("says so when the pipelines can't be loaded and offers to try again", async () => {
+      auth = agentAuth({ homeAssistant });
+      routes["GET /api/agent/home-assistant/pipelines"] = () =>
+        json({ error: "Couldn't reach Home Assistant at ha.local:8123." }, 502);
+      renderPanel();
+      const voices = await waitFor(() => group(LEGEND));
+      expect(await voices.findByText("Couldn't reach Home Assistant at ha.local:8123.")).toBeTruthy();
+
+      routes = defaultRoutes();
+      fireEvent.click(voices.getByRole("button", { name: "Try again" }));
+      expect(await voices.findByRole("option", { name: "Kitchen" })).toBeTruthy();
+    });
+  });
+
   describe("Google Calendar", () => {
     test("explains how to create the key, linking to the Google Cloud console pages", async () => {
       renderPanel();
@@ -871,6 +958,26 @@ describe("Admin assistant tab", () => {
     expect(put).toBeTruthy();
     const saved: Config = JSON.parse(String(put![1].body));
     expect(saved.agent).toEqual({ ...config.agent, enabled: true, model: "gpt-7", hobbyModel: "gpt-7-pro" });
+  });
+
+  test("a save whose voice switch failed says why", async () => {
+    routes["PUT /api/config"] = () =>
+      json({ error: "Saved, but Home Assistant didn't change the voice: Home Assistant said: Unauthorized." }, 502);
+    render(
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <Admin live={buildLive(buildConfig())} />
+      </MemoryRouter>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Assistant" }));
+    fireEvent.change(screen.getByRole("combobox", { name: /personality/i }), { target: { value: "callcentre" } });
+    await act(async () => {
+      fireEvent.click(within(screen.getByRole("contentinfo")).getByRole("button", { name: "Save" }));
+    });
+
+    expect(
+      screen.getByText("Saved, but Home Assistant didn't change the voice: Home Assistant said: Unauthorized."),
+    ).toBeTruthy();
   });
 
   test("credentials save immediately without the main Save and without touching the config", async () => {

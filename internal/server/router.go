@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"code.dny.dev/ssrf"
@@ -31,6 +32,10 @@ import (
 )
 
 type Server struct {
+	// voicePending is set while a persona voice switch has failed, so the
+	// next save tries it again.
+	voicePending atomic.Bool
+
 	cfg      *config.Store
 	secrets  *secrets.Store
 	memories *memories.Store
@@ -308,6 +313,7 @@ func New(ctx context.Context, o Options) (*Server, http.Handler, error) {
 	mux.HandleFunc("GET /api/agent/reminders/lists", s.handleGetReminderLists)
 	mux.HandleFunc("GET /api/agent/home-assistant/lights", s.handleGetRoomLights)
 	mux.HandleFunc("GET /api/agent/home-assistant/satellites", s.handleGetSatellites)
+	mux.HandleFunc("GET /api/agent/home-assistant/pipelines", s.handleGetPipelines)
 	mux.HandleFunc("GET /api/timers", s.handleGetTimers)
 	mux.HandleFunc("DELETE /api/timers/{id}", s.handleDismissTimer)
 	mux.HandleFunc("GET /api/agent/memories", s.handleListMemories)

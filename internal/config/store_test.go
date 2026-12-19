@@ -38,7 +38,7 @@ func TestReplaceRoundTripsConfig(t *testing.T) {
 		Hockey:  types.Hockey{Enabled: true, TeamAbbr: "TOR", TeamName: "Toronto Maple Leafs"},
 		Pool:    types.Pool{DeviceURL: "http://pool.example"},
 		HotTub:  types.HotTub{Enabled: true, Host: "192.168.1.50"},
-		Agent:   types.Agent{Model: "gpt-6-luna", Effort: "none", HobbyModel: "gpt-6-sol", Persona: "callcentre", QuietStart: "23:00", QuietEnd: "06:00", ReminderLists: []string{"groc"}, RoomLights: []string{"light.kitchen"}},
+		Agent:   types.Agent{Model: "gpt-6-luna", Effort: "none", HobbyModel: "gpt-6-sol", Persona: "callcentre", PersonaVoices: map[string]string{"ziggy": "z", "callcentre": "v"}, VoicePipeline: "01kitchen", QuietStart: "23:00", QuietEnd: "06:00", ReminderLists: []string{"groc"}, RoomLights: []string{"light.kitchen"}},
 		Display: types.Display{
 			DefaultView:            "day",
 			CalendarRefreshSeconds: 120,
@@ -429,6 +429,7 @@ func TestAgentIsDisabledWithDefaultsOnConfigWrittenBeforeAgentExisted(t *testing
 		Effort:           "low",
 		HobbyModel:       "gpt-6.2-astra",
 		Persona:          "ziggy",
+		PersonaVoices:    map[string]string{"ziggy": "", "callcentre": "uBy7Ka07RtFbWRbno0s3"},
 		TextInputEnabled: false,
 		QuietStart:       "22:00",
 		QuietEnd:         "07:00",
@@ -449,6 +450,8 @@ func TestAgentSettingsRoundTrip(t *testing.T) {
 		Effort:           "none",
 		HobbyModel:       "gpt-6-sol",
 		Persona:          "callcentre",
+		PersonaVoices:    map[string]string{"ziggy": "zigVoice", "callcentre": ""},
+		VoicePipeline:    "01kitchen",
 		TextInputEnabled: true,
 		QuietStart:       "21:30",
 		QuietEnd:         "06:15",
@@ -477,6 +480,26 @@ func TestAgentVoiceDelayIsClampedToZeroToTenSeconds(t *testing.T) {
 		if saved.Agent.VoiceDelayMs != tc.want {
 			t.Errorf("voice delay %d saved as %d, want %d", tc.in, saved.Agent.VoiceDelayMs, tc.want)
 		}
+	}
+}
+
+func TestAgentPersonaVoicesAreTrimmedAndOnlyForKnownPersonas(t *testing.T) {
+	s := openSeeded(t, `{}`)
+	in := s.Get()
+	in.Agent.PersonaVoices = map[string]string{"ziggy": "  zigVoice ", "pirate": "arr"}
+	in.Agent.VoicePipeline = " 01kitchen "
+
+	saved, err := s.Replace(in)
+
+	if err != nil {
+		t.Fatalf("Replace: %v", err)
+	}
+	want := map[string]string{"ziggy": "zigVoice", "callcentre": ""}
+	if !reflect.DeepEqual(saved.Agent.PersonaVoices, want) {
+		t.Errorf("persona voices = %v, want %v", saved.Agent.PersonaVoices, want)
+	}
+	if saved.Agent.VoicePipeline != "01kitchen" {
+		t.Errorf("voice pipeline = %q, want it trimmed", saved.Agent.VoicePipeline)
 	}
 }
 

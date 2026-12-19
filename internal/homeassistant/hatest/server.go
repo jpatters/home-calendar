@@ -6,7 +6,9 @@
 // as DelayServices says, and another announcement to the same device in that
 // time, or one made busy with BusySatellite, fails as SatelliteBusyError does;
 // DropAfterAnnounce cuts the connection of an announcement it has taken, as a
-// restart while the device speaks does.
+// restart while the device speaks does. The assist_pipeline/pipeline list, get
+// and update commands work on the pipelines given to SetPipelines, with
+// update checking its fields as Home Assistant's schema does.
 package hatest
 
 import (
@@ -82,6 +84,117 @@ type Server struct {
 	// dropAnnounce is how many more announcements are taken and then answered
 	// by cutting the connection.
 	dropAnnounce int
+	// pipelines are the Assist pipelines by id, preferred is the preferred
+	// one's id, and refuseUpdates, when set, fails every pipeline update.
+	pipelines     map[string]map[string]any
+	pipelineOrder []string
+	preferred     string
+	refuseUpdates *Error
+}
+
+// pipelineFields are the fields assist_pipeline/pipeline/update takes, as in
+// Home Assistant's PIPELINE_FIELDS: all required but prefer_local_intents.
+var pipelineFields = map[string]bool{
+	"conversation_engine": true, "conversation_language": true, "language": true, "name": true,
+	"stt_engine": true, "stt_language": true, "tts_engine": true, "tts_language": true, "tts_voice": true,
+	"wake_word_entity": true, "wake_word_id": true, "prefer_local_intents": false,
+}
+
+// SetPipelines replaces the Assist pipelines; each needs an "id". preferred
+// is the preferred pipeline's id.
+func (s *Server) SetPipelines(preferred string, pipelines ...map[string]any) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.pipelines = map[string]map[string]any{}
+	s.pipelineOrder = nil
+	for _, p := range pipelines {
+		id, _ := p["id"].(string)
+		s.pipelines[id] = copyMap(p)
+		s.pipelineOrder = append(s.pipelineOrder, id)
+	}
+	s.preferred = preferred
+}
+
+// Pipeline returns a copy of the pipeline with id as it is now, or nil.
+func (s *Server) Pipeline(id string) map[string]any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if p, ok := s.pipelines[id]; ok {
+		return copyMap(p)
+	}
+	return nil
+}
+
+// RefusePipelineUpdates makes every pipeline update fail with e, as Home
+// Assistant does for a token whose user isn't an admin (code "unauthorized").
+func (s *Server) RefusePipelineUpdates(e Error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refuseUpdates = &e
+}
+
+// AllowPipelineUpdates undoes RefusePipelineUpdates.
+func (s *Server) AllowPipelineUpdates() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.refuseUpdates = nil
+}
+
+func copyMap(m map[string]any) map[string]any {
+	out := make(map[string]any, len(m))
+	for k, v := range m {
+		out[k] = v
+	}
+	return out
+}
+
+// pipelineCommand answers the assist_pipeline/pipeline commands it knows;
+// ok is false for any other message.
+func (s *Server) pipelineCommand(msg map[string]any) (result any, e *Error, ok bool) {
+	switch msg["type"] {
+	case "assist_pipeline/pipeline/list":
+		list := []map[string]any{}
+		for _, id := range s.pipelineOrder {
+			list = append(list, copyMap(s.pipelines[id]))
+		}
+		return map[string]any{"pipelines": list, "preferred_pipeline": s.preferred}, nil, true
+	case "assist_pipeline/pipeline/get":
+		id, _ := msg["pipeline_id"].(string)
+		if id == "" {
+			id = s.preferred
+		}
+		p, found := s.pipelines[id]
+		if !found {
+			return nil, &Error{Code: "not_found", Message: "Unable to find pipeline_id " + id}, true
+		}
+		return copyMap(p), nil, true
+	case "assist_pipeline/pipeline/update":
+		if s.refuseUpdates != nil {
+			return nil, s.refuseUpdates, true
+		}
+		id, _ := msg["pipeline_id"].(string)
+		if _, found := s.pipelines[id]; !found {
+			return nil, &Error{Code: "not_found", Message: "Unable to find pipeline_id " + id}, true
+		}
+		updated := map[string]any{"id": id}
+		for k, v := range msg {
+			if k == "type" || k == "id" || k == "pipeline_id" {
+				continue
+			}
+			if _, known := pipelineFields[k]; !known {
+				return nil, &Error{Code: "invalid_format", Message: "extra keys not allowed @ data['" + k + "']"}, true
+			}
+			updated[k] = v
+		}
+		for k, required := range pipelineFields {
+			if _, present := msg[k]; required && !present {
+				return nil, &Error{Code: "invalid_format", Message: "required key not provided @ data['" + k + "']"}, true
+			}
+		}
+		s.pipelines[id] = updated
+		return copyMap(updated), nil, true
+	}
+	return nil, nil, false
 }
 
 // subscription is one subscribe_entities on a connection: the entities it
@@ -424,6 +537,9 @@ func (s *Server) reply(ctx context.Context, conn *websocket.Conn, id int, result
 func (s *Server) dispatch(msg map[string]any) (any, *Error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if result, e, ok := s.pipelineCommand(msg); ok {
+		return result, e
+	}
 	switch msg["type"] {
 	case "get_states":
 		states := []map[string]any{}

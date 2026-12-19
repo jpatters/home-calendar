@@ -14,6 +14,7 @@ import type {
   Satellite,
   TideStation,
   Voice,
+  VoicePipeline,
 } from "./types";
 
 export async function getConfig(): Promise<Config> {
@@ -28,7 +29,10 @@ export async function putConfig(c: Config): Promise<Config> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(c),
   });
-  if (!res.ok) throw new Error(`PUT /api/config ${res.status}`);
+  if (!res.ok) {
+    const data = await res.json().catch(() => null);
+    throw new Error(data?.error || `PUT /api/config ${res.status}`);
+  }
   return res.json();
 }
 
@@ -216,6 +220,10 @@ export function getReminderLists(): Promise<ReminderList[]> {
 
 export function getRoomLights(): Promise<RoomLight[]> {
   return agentRequest("GET", "/home-assistant/lights");
+}
+
+export function getPipelines(): Promise<VoicePipeline[]> {
+  return agentRequest("GET", "/home-assistant/pipelines");
 }
 
 export function getSatellites(): Promise<Satellite[]> {

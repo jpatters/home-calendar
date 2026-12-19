@@ -89,7 +89,7 @@ export default function Admin({ live }: Props) {
       setDraft(saved);
       setSavedAt(Date.now());
     } catch (err) {
-      setError(String(err));
+      setError(err instanceof Error ? err.message : String(err));
     } finally {
       setSaving(false);
     }

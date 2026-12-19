@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { Agent, AgentAuth, AgentEffort, AgentPersona } from "../types";
 import { getAgentAuth } from "../api";
 import AnnounceDevice from "./AnnounceDevice";
+import PersonaVoices from "./PersonaVoices";
 import AssistantConnection from "./AssistantConnection";
 import ReminderLists from "./ReminderLists";
 import RoomLights from "./RoomLights";
@@ -77,6 +78,14 @@ export default function AssistantPanel({ value, onChange }: Props) {
         />
       )}
       {auth?.homeAssistant.set && (
+        <PersonaVoices
+          homeURL={auth.homeAssistant.url}
+          pipeline={value.voicePipeline}
+          voices={value.personaVoices}
+          onChange={(voicePipeline, personaVoices) => onChange({ ...value, voicePipeline, personaVoices })}
+        />
+      )}
+      {auth?.homeAssistant.set && (
         <AnnounceDevice
           homeURL={auth.homeAssistant.url}
           value={value.announceDevice}
@@ -114,7 +123,7 @@ export default function AssistantPanel({ value, onChange }: Props) {
               <option key={p.value} value={p.value}>{p.label}</option>
             ))}
           </select>
-          <span className="hint">The voice itself is set in Home Assistant.</span>
+          <span className="hint">Its voice is set under Personality voices once Home Assistant is connected.</span>
         </label>
         <label>
           <span>Reasoning effort</span>

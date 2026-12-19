@@ -56,6 +56,8 @@ function buildLive(theme: Config["display"]["theme"], mode: Config["display"]["m
         hobbyModel: "gpt-6.2-astra",
         effort: "low",
         persona: "ziggy",
+        personaVoices: { ziggy: "", callcentre: "uBy7Ka07RtFbWRbno0s3" },
+        voicePipeline: "",
         textInputEnabled: false,
         quietStart: "22:00",
         quietEnd: "07:00",

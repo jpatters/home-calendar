@@ -82,7 +82,13 @@ type Agent struct {
 	HobbyModel string `json:"hobbyModel"`
 	// Persona picks who the assistant is: "ziggy", the pixel housemate, or
 	// "callcentre", Vikram from the call centre.
-	Persona          string `json:"persona"`
+	Persona string `json:"persona"`
+	// PersonaVoices are the ElevenLabs voice ids each persona speaks in, by
+	// persona; "" leaves the voice pipeline's voice as it is.
+	PersonaVoices map[string]string `json:"personaVoices"`
+	// VoicePipeline is the id of the Home Assistant Assist pipeline whose
+	// voice follows the persona; "" for none.
+	VoicePipeline    string `json:"voicePipeline"`
 	TextInputEnabled bool   `json:"textInputEnabled"`
 	QuietStart       string `json:"quietStart"`
 	QuietEnd         string `json:"quietEnd"`
@@ -395,8 +401,10 @@ func DefaultConfig() Config {
 			Effort:     "low",
 			HobbyModel: "gpt-6.2-astra",
 			Persona:    "ziggy",
-			QuietStart: "22:00",
-			QuietEnd:   "07:00",
+			// Vikram's voice: an Indian English voice from ElevenLabs.
+			PersonaVoices: map[string]string{"ziggy": "", "callcentre": "uBy7Ka07RtFbWRbno0s3"},
+			QuietStart:    "22:00",
+			QuietEnd:      "07:00",
 		},
 		Display: Display{
 			DefaultView:            "week",
