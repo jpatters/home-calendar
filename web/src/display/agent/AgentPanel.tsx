@@ -1,5 +1,6 @@
 import { useEffect, useState, type KeyboardEvent } from "react";
-import type { Agent, AgentSnapshot, AgentState, InventedHobby, WeatherSnapshot } from "../../types";
+import type { Agent, AgentSnapshot, InventedHobby, WeatherSnapshot } from "../../types";
+import { useSpeech } from "./speech";
 import PixelSprite from "./PixelSprite";
 import { roomLightFor, sceneFor, type Activity, type Biscuit, type Pose, type TeamGame } from "./scene";
 import { jerseyColours } from "./sprites/jerseys";
@@ -37,23 +38,15 @@ interface Props {
   onSend?: (text: string) => Promise<void>;
 }
 
-const MS_PER_CHAR = 60;
-const MIN_TALK_MS = 2000;
-const MAX_TALK_MS = 12000;
 const SCENE_REFRESH_MS = 60 * 1000;
 const FRAME_MS = 200;
 const WANDER_MS = 4000;
 /** How long a walk across the room takes; matches `.agent-character`'s transition. */
 const WALK_MS = 3000;
-/** How long Ziggy waits for a follow-up after asking a question. */
-const FOLLOW_UP_MS = 10000;
 /** How long Ziggy stands at the bedside after getting up, before walking off. */
 const RISE_MS = 50;
 /** How far in front of where he stands Ziggy sits, so he's on the rug. */
 const SIT_DROP = 5;
-const SEND_FAILED_REPLY = "I couldn't reach the server. Try again.";
-
-type Speech = Pick<AgentSnapshot, "state" | "reply" | "at" | "spoken">;
 
 const BISCUIT_LABEL: Record<Biscuit, string> = {
   nap: "napping in her nest",
@@ -89,25 +82,6 @@ function holdFor(pose: Pose, hobby: InventedHobby | undefined): Hold | undefined
 
 function spotFor(activity: Activity, hobby: InventedHobby | undefined): number {
   return hobby ? INVENTED_X[hobby.spot] : HOBBY_X[activity as keyof typeof HOBBY_X];
-}
-
-// Talking and apologizing after an error both "speak" the reply: the bubble
-// stays up long enough to read it, then the assistant goes back to idle.
-function speaks(state: AgentState | undefined): boolean {
-  return state === "talking" || state === "error";
-}
-
-// A spoken reply starts once the voice device has had time to start playing
-// it; a typed one starts straight away.
-function speechStartsAt(agent: Speech | null, voiceDelayMs: number): number {
-  if (!agent || !speaks(agent.state)) return 0;
-  return Date.parse(agent.at) + (agent.spoken ? voiceDelayMs : 0);
-}
-
-function speechEndsAt(agent: Speech | null, voiceDelayMs: number): number {
-  if (!agent || !speaks(agent.state)) return 0;
-  const duration = Math.min(MAX_TALK_MS, Math.max(MIN_TALK_MS, agent.reply.length * MS_PER_CHAR));
-  return speechStartsAt(agent, voiceDelayMs) + duration;
 }
 
 function faceFor(pose: Pose, frame: number): Face {
@@ -155,33 +129,17 @@ export default function AgentPanel({
   const [wander, setWander] = useState(0.5);
   const [inputOpen, setInputOpen] = useState(false);
   const [draft, setDraft] = useState("");
-  const [sendFailure, setSendFailure] = useState<Speech | null>(null);
   const [atWindow, setAtWindow] = useState(false);
 
   const now = Date.now();
-  const speech: Speech | null =
-    sendFailure && (!agent || Date.parse(sendFailure.at) >= Date.parse(agent.at)) ? sendFailure : agent;
-  const talkFrom = speechStartsAt(speech, settings.voiceDelayMs);
-  const talkUntil = speechEndsAt(speech, settings.voiceDelayMs);
-  // Ziggy waits for an answer only after asking a question, as the voice
-  // device does when it keeps listening.
-  const awaitsReply = speech?.state === "talking" && speech.reply.trim().endsWith("?");
-  const awaitUntil = awaitsReply ? talkUntil + FOLLOW_UP_MS : 0;
-  const reported = speech?.state ?? "idle";
-  const agentState: AgentState = !speaks(reported)
-    ? reported
-    : now >= talkUntil
-      ? "idle"
-      : now < talkFrom
-        ? "thinking"
-        : reported;
+  const { speech, agentState, awaitingReply, send: say } = useSpeech(agent, settings, onSend);
 
   const scene = sceneFor({
     now: new Date(now),
     weather,
     agentState,
     tool: agent?.tool,
-    awaitingReply: now >= talkUntil && now < awaitUntil,
+    awaitingReply,
     quietStart: settings.quietStart,
     quietEnd: settings.quietEnd,
     invented: invented.map((h) => h.id),
@@ -215,14 +173,6 @@ export default function AgentPanel({
     const id = setInterval(() => setTick((t) => t + 1), SCENE_REFRESH_MS);
     return () => clearInterval(id);
   }, []);
-
-  useEffect(() => {
-    const timers = [talkFrom, talkUntil, awaitUntil]
-      .map((at) => at - Date.now())
-      .filter((remaining) => remaining > 0)
-      .map((remaining) => setTimeout(() => setTick((t) => t + 1), remaining));
-    return () => timers.forEach(clearTimeout);
-  }, [talkFrom, talkUntil, awaitUntil]);
 
   useEffect(() => {
     const id = setInterval(() => setFrame((f) => f + 1), FRAME_MS);
@@ -262,9 +212,7 @@ export default function AgentPanel({
     if (!text) return;
     setInputOpen(false);
     setDraft("");
-    onSend?.(text).catch(() => {
-      setSendFailure({ state: "error", reply: SEND_FAILED_REPLY, at: new Date().toISOString() });
-    });
+    say(text);
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {

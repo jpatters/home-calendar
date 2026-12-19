@@ -1345,6 +1345,13 @@ button.hottub-widget:focus-visible { outline: 2px solid var(--accent); outline-o
   height: auto;
   image-rendering: pixelated;
 }
+/* Vikram's desk, drawn over him. */
+.agent-office-front {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+}
 .agent-character {
   position: absolute;
   transition: left 3s linear;
@@ -1400,6 +1407,14 @@ button.hottub-widget:focus-visible { outline: 2px solid var(--accent); outline-o
   font-weight: 700;
   color: #2b2233;
   pointer-events: none;
+}
+/* Over Vikram's head, since he sits behind a desk. */
+.agent-mark.agent-mark-above {
+  bottom: auto;
+  right: auto;
+  top: -18%;
+  left: 75%;
+  font-size: 1.3rem;
 }
 .agent-zzz {
   font-size: 0.7rem;

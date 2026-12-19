@@ -24,6 +24,7 @@ import PoolModal from "./PoolModal";
 import HotTubWidget from "./HotTubWidget";
 import HotTubModal from "./HotTubModal";
 import AgentPanel from "./agent/AgentPanel";
+import CallCentrePanel from "./agent/CallCentrePanel";
 import { followedGames } from "./agent/scene";
 import { converse } from "./agent/agentApi";
 import EventModal from "./EventModal";
@@ -122,7 +123,10 @@ const PANELS: Record<WidgetId, React.FunctionComponent<IDockviewPanelProps>> = {
   hottub: panel(({ live, openHotTub }) => (
     <HotTubWidget hottub={live.hottub} onOpen={openHotTub} />
   )),
-  agent: panel(({ live, sendToAgent }) => (
+  agent: panel(({ live, sendToAgent }) =>
+    live.config?.agent.persona === "callcentre" ? (
+      <CallCentrePanel agent={live.agent} settings={live.config.agent} onSend={sendToAgent} />
+    ) : (
     <AgentPanel
       agent={live.agent}
       weather={live.weather}
@@ -133,7 +137,8 @@ const PANELS: Record<WidgetId, React.FunctionComponent<IDockviewPanelProps>> = {
       settings={live.config?.agent ?? DEFAULT_AGENT_SETTINGS}
       onSend={sendToAgent}
     />
-  )),
+    ),
+  ),
 };
 
 // The agent panel only exists once config has arrived; this satisfies the
@@ -187,6 +192,7 @@ export default function Display({ live }: Props) {
   const idsKey = ids.join(",");
   const savedLayout = live.config?.layout ?? null;
   const layoutKey = JSON.stringify(savedLayout);
+  const persona = live.config?.agent.persona;
 
   useEffect(() => {
     editingRef.current = editing;
@@ -198,14 +204,14 @@ export default function Display({ live }: Props) {
     const api = apiRef.current;
     if (!api) return;
     if (!editingRef.current && layoutKey !== appliedLayoutRef.current) {
-      applyLayout(api, savedLayout, ids);
+      applyLayout(api, savedLayout, ids, live.config);
       appliedLayoutRef.current = layoutKey;
     } else {
-      reconcilePanels(api, ids);
+      reconcilePanels(api, ids, live.config);
     }
     setLocked(api, !editingRef.current);
-    // ids and savedLayout are tracked through their string keys.
-  }, [layoutKey, idsKey]);
+    // ids, savedLayout and the panel titles are tracked through their keys.
+  }, [layoutKey, idsKey, persona]);
 
   if (!live.ready) {
     return <div className="loading">Loading…</div>;
@@ -214,7 +220,7 @@ export default function Display({ live }: Props) {
   const onReady = (event: DockviewReadyEvent) => {
     const api = event.api;
     apiRef.current = api;
-    applyLayout(api, savedLayout, ids);
+    applyLayout(api, savedLayout, ids, live.config);
     appliedLayoutRef.current = layoutKey;
     setLocked(api, !editingRef.current);
     // Groups created by dragging or reconciling start with a visible header.
@@ -242,7 +248,7 @@ export default function Display({ live }: Props) {
   const reset = () => {
     const api = apiRef.current;
     if (!api) return;
-    buildDefaultLayout(api, ids);
+    buildDefaultLayout(api, ids, live.config);
     void save(null);
   };
 

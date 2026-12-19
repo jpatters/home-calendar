@@ -201,6 +201,24 @@ describe("Display assistant", () => {
     expect(screen.getByRole("img", { name: "Assistant is juggling three beanbags" })).toBeTruthy();
   });
 
+  test("Vikram sits at his desk in the call centre instead of Ziggy's room", () => {
+    render(<Display live={buildLive(buildConfig({ agentEnabled: true, agentPersona: "callcentre" }))} />);
+
+    expect(screen.getByRole("group", { name: "Call centre" })).toBeTruthy();
+    expect(screen.queryByRole("group", { name: /^Room is/ })).toBeNull();
+    expect(screen.queryByRole("group", { name: /^Biscuit is/ })).toBeNull();
+  });
+
+  test("Ziggy's room comes back when he is the personality again", () => {
+    const { rerender } = render(
+      <Display live={buildLive(buildConfig({ agentEnabled: true, agentPersona: "callcentre" }))} />,
+    );
+    rerender(<Display live={buildLive(buildConfig({ agentEnabled: true, agentPersona: "ziggy" }))} />);
+
+    expect(screen.queryByRole("group", { name: "Call centre" })).toBeNull();
+    expect(screen.getByRole("group", { name: /^Biscuit is/ })).toBeTruthy();
+  });
+
   describe("room lights", () => {
     // Ziggy is up, so the room follows the kitchen lights.
     const atNoon = () => {

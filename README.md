@@ -621,7 +621,9 @@ key" or "Not connected").
    answers: Ziggy, the pixel housemate, or Vikram, a cheerful call-centre
    agent. Both answer to "Hey Ziggy", and a change applies from the next
    question. Vikram does not live in the pixel room, so he does not talk
-   about Ziggy's outfit, hobbies, Biscuit, lamp or diary. (Connection changes
+   about Ziggy's outfit, hobbies, Biscuit, lamp or diary. The display
+   follows the setting: with Vikram, the assistant panel shows him at his
+   desk in a call centre. (Connection changes
    apply immediately and don't need Save.)
 6. **Home Assistant (voice).**
    - Install the **Webhook Conversation** integration via HACS (needs Home

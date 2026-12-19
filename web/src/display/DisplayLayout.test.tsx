@@ -288,6 +288,28 @@ describe("Display assistant panel", () => {
     expect(visibleTabs()).toContain("Ziggy");
   });
 
+  test("is titled Vikram in edit mode when Vikram is the personality", () => {
+    render(<Display live={buildLive(buildConfig({ agentEnabled: true, agentPersona: "callcentre" }))} />);
+    fireEvent.click(screen.getByRole("button", { name: /edit layout/i }));
+    expect(visibleTabs()).toContain("Vikram");
+    expect(visibleTabs()).not.toContain("Ziggy");
+  });
+
+  test("the title follows a switch of personality", () => {
+    const { rerender } = render(<Display live={buildLive(buildConfig({ agentEnabled: true }))} />);
+    rerender(<Display live={buildLive(buildConfig({ agentEnabled: true, agentPersona: "callcentre" }))} />);
+    fireEvent.click(screen.getByRole("button", { name: /edit layout/i }));
+    expect(visibleTabs()).toContain("Vikram");
+  });
+
+  test("keeps the title Vikram after the layout is reset", () => {
+    render(<Display live={buildLive(buildConfig({ agentEnabled: true, agentPersona: "callcentre" }))} />);
+    fireEvent.click(screen.getByRole("button", { name: /edit layout/i }));
+    fireEvent.click(screen.getByRole("button", { name: /reset layout/i }));
+    expect(visibleTabs()).toContain("Vikram");
+    expect(visibleTabs()).not.toContain("Ziggy");
+  });
+
   test("offers no text box when typing is turned off", () => {
     render(
       <Display live={buildLive(buildConfig({ agentEnabled: true, agentTextInputEnabled: false }))} />,
