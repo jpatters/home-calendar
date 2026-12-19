@@ -17,24 +17,29 @@ export type WidgetId =
 
 interface WidgetDef {
   id: WidgetId;
-  title: string;
+  title: (c: Config | null) => string;
   enabled: (c: Config | null) => boolean;
+}
+
+/** The assistant panel is titled after whoever answers. */
+function agentTitle(config: Config | null): string {
+  return config?.agent.persona === "callcentre" ? "Vikram" : "Ziggy";
 }
 
 // Canonical order: the default layout stacks widgets in this order, and a
 // widget missing from a saved layout is appended below the last one present.
 export const WIDGETS: WidgetDef[] = [
-  { id: "calendar", title: "Calendar", enabled: (c) => c?.display.calendarEnabled ?? true },
-  { id: "clock", title: "Clock", enabled: (c) => c?.display.clockEnabled ?? true },
-  { id: "weather", title: "Weather", enabled: (c) => c?.weather.enabled ?? true },
+  { id: "calendar", title: () => "Calendar", enabled: (c) => c?.display.calendarEnabled ?? true },
+  { id: "clock", title: () => "Clock", enabled: (c) => c?.display.clockEnabled ?? true },
+  { id: "weather", title: () => "Weather", enabled: (c) => c?.weather.enabled ?? true },
   // Without a URL the widget renders nothing, so it gets no (empty) panel.
-  { id: "snowday", title: "Snow day", enabled: (c) => (c?.snowDay.enabled ?? true) && !!c?.snowDay.url },
-  { id: "tide", title: "Tide", enabled: (c) => c?.tide.enabled ?? true },
-  { id: "baseball", title: "Baseball", enabled: (c) => c?.baseball.enabled ?? true },
-  { id: "hockey", title: "Hockey", enabled: (c) => c?.hockey.enabled ?? true },
-  { id: "pool", title: "Pool", enabled: (c) => c?.pool.enabled ?? true },
-  { id: "hottub", title: "Hot tub", enabled: (c) => c?.hotTub.enabled ?? false },
-  { id: "agent", title: "Ziggy", enabled: (c) => c?.agent.enabled ?? false },
+  { id: "snowday", title: () => "Snow day", enabled: (c) => (c?.snowDay.enabled ?? true) && !!c?.snowDay.url },
+  { id: "tide", title: () => "Tide", enabled: (c) => c?.tide.enabled ?? true },
+  { id: "baseball", title: () => "Baseball", enabled: (c) => c?.baseball.enabled ?? true },
+  { id: "hockey", title: () => "Hockey", enabled: (c) => c?.hockey.enabled ?? true },
+  { id: "pool", title: () => "Pool", enabled: (c) => c?.pool.enabled ?? true },
+  { id: "hottub", title: () => "Hot tub", enabled: (c) => c?.hotTub.enabled ?? false },
+  { id: "agent", title: agentTitle, enabled: (c) => c?.agent.enabled ?? false },
 ];
 
 export const DOCK_THEME: DockviewTheme = {
@@ -52,18 +57,25 @@ export function enabledWidgetIds(config: Config | null): WidgetId[] {
 }
 
 // Adds panels for enabled widgets that are missing and removes panels for
-// widgets that are not enabled, leaving everything else where it is.
-export function reconcilePanels(api: DockviewApi, ids: WidgetId[]): void {
+// widgets that are not enabled, leaving everything else where it is. Every
+// panel gets its title from config, since a saved layout keeps the titles it
+// was saved with.
+export function reconcilePanels(api: DockviewApi, ids: WidgetId[], config: Config | null): void {
   const wanted = new Set<string>(ids);
   for (const panel of [...api.panels]) {
     if (!wanted.has(panel.id)) api.removePanel(panel);
   }
   for (const def of WIDGETS) {
-    if (!wanted.has(def.id) || api.getPanel(def.id)) continue;
+    if (!wanted.has(def.id)) continue;
+    const existing = api.getPanel(def.id);
+    if (existing) {
+      existing.api.setTitle(def.title(config));
+      continue;
+    }
     api.addPanel({
       id: def.id,
       component: def.id,
-      title: def.title,
+      title: def.title(config),
       position: positionFor(api, def.id),
     });
   }
@@ -80,18 +92,18 @@ function positionFor(api: DockviewApi, id: WidgetId) {
 }
 
 // Calendar on the left, the widgets stacked in a narrow column on the right.
-export function buildDefaultLayout(api: DockviewApi, ids: WidgetId[]): void {
+export function buildDefaultLayout(api: DockviewApi, ids: WidgetId[], config: Config | null): void {
   api.clear();
-  reconcilePanels(api, ids);
+  reconcilePanels(api, ids, config);
   const firstWidget = ids.find((id) => id !== "calendar");
   if (!firstWidget || !ids.includes("calendar")) return;
   const width = Math.max(WIDGET_COLUMN_MIN_PX, api.width * WIDGET_COLUMN_FRACTION);
   api.getPanel(firstWidget)?.group.api.setSize({ width });
 }
 
-export function applyLayout(api: DockviewApi, saved: unknown, ids: WidgetId[]): void {
+export function applyLayout(api: DockviewApi, saved: unknown, ids: WidgetId[], config: Config | null): void {
   if (saved === null || typeof saved !== "object") {
-    buildDefaultLayout(api, ids);
+    buildDefaultLayout(api, ids, config);
     return;
   }
   try {
@@ -100,10 +112,10 @@ export function applyLayout(api: DockviewApi, saved: unknown, ids: WidgetId[]): 
     // A layout that no longer matches the registered widgets (or is simply
     // corrupt) must not leave the kiosk blank.
     console.warn("saved layout rejected, using the default layout", err);
-    buildDefaultLayout(api, ids);
+    buildDefaultLayout(api, ids, config);
     return;
   }
-  reconcilePanels(api, ids);
+  reconcilePanels(api, ids, config);
 }
 
 type SerializedNode = SerializedDockview["grid"]["root"];

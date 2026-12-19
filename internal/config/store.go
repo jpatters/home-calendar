@@ -211,6 +211,21 @@ var validEfforts = map[string]struct{}{
 	"none": {}, "minimal": {}, "low": {}, "medium": {}, "high": {}, "xhigh": {}, "max": {},
 }
 
+var validPersonas = map[string]struct{}{"ziggy": {}, "callcentre": {}}
+
+// normalizePersonaVoices keeps one trimmed voice id for each persona; a config
+// saved before there were any voices gets the default ones.
+func normalizePersonaVoices(cur, def map[string]string) map[string]string {
+	if cur == nil {
+		cur = def
+	}
+	out := make(map[string]string, len(validPersonas))
+	for persona := range validPersonas {
+		out[persona] = strings.TrimSpace(cur[persona])
+	}
+	return out
+}
+
 func normalizeAgent(cur, def types.Agent) types.Agent {
 	cur.Model = strings.TrimSpace(cur.Model)
 	if cur.Model == "" {
@@ -223,6 +238,11 @@ func normalizeAgent(cur, def types.Agent) types.Agent {
 	if _, ok := validEfforts[cur.Effort]; !ok {
 		cur.Effort = def.Effort
 	}
+	if _, ok := validPersonas[cur.Persona]; !ok {
+		cur.Persona = def.Persona
+	}
+	cur.PersonaVoices = normalizePersonaVoices(cur.PersonaVoices, def.PersonaVoices)
+	cur.VoicePipeline = strings.TrimSpace(cur.VoicePipeline)
 	if !validClock(cur.QuietStart) {
 		cur.QuietStart = def.QuietStart
 	}

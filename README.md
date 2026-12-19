@@ -292,6 +292,8 @@ Stored in `CONFIG_PATH` (default `/data/config.json` in Docker). Shape:
     "textInputEnabled": false,
     "quietStart": "22:00",
     "quietEnd": "07:00",
+    "personaVoices": { "ziggy": "", "callcentre": "uBy7Ka07RtFbWRbno0s3" },
+    "voicePipeline": "",
     "announceDevice": "assist_satellite.kitchen_voice"
   },
   "display": {
@@ -345,7 +347,10 @@ the Home Assistant entity id of the voice device (an `assist_satellite`, e.g.
 `assist_satellite.kitchen_voice`) that says when a timer ends; empty means
 timers only show on the display. A value that isn't exactly one such id
 (lower-case letters, digits and underscores after `assist_satellite.`, no list)
-is saved as empty. Credentials are **never** stored in the config — it is served to
+is saved as empty. `personaVoices` is the ElevenLabs voice ID for each
+personality (`ziggy`, `callcentre`; empty keeps the pipeline's voice), and
+`voicePipeline` is the id of the Home Assistant Assist pipeline whose voice
+follows the personality (empty for none). Credentials are **never** stored in the config — it is served to
 every browser without authentication. They live in `secrets.json` next to
 `config.json` — see [Assistant setup](#assistant-setup-ziggy).
 
@@ -379,7 +384,7 @@ assigns IDs, and triggers an immediate refresh.
 | Method | Path                          | Purpose                                   |
 |--------|-------------------------------|-------------------------------------------|
 | GET    | `/api/config`                 | Return current config                     |
-| PUT    | `/api/config`                 | Replace config; broadcasts `config` frame |
+| PUT    | `/api/config`                 | Replace config; broadcasts `config` frame; then sets the Home Assistant voice pipeline's voice when the personality or its voice changed (502 `{"error"}` if that fails; the config is still saved) |
 | PUT    | `/api/layout`                 | Save display layout (object, or `null` to reset); broadcasts `config` frame |
 | GET    | `/api/calendar/events`        | Current merged events from cache          |
 | POST   | `/api/calendar/refresh`       | Force an iCal refresh                     |
@@ -415,6 +420,7 @@ assigns IDs, and triggers an immediate refresh.
 | PUT/DELETE | `/api/agent/auth/reminders` | Connect (`{"url": "...", "token": "..."}`, checked against the Mac's Reminders service first) or disconnect Apple Reminders |
 | GET    | `/api/agent/home-assistant/lights` | The exposed lights and switches (`[{"entityId","name","area"}]`), for choosing which ones light Ziggy's room |
 | GET    | `/api/agent/home-assistant/satellites` | Every Home Assistant voice device (`[{"entityId","name"}]`, exposed to Assist or not), for choosing the one that announces timers. 409 when Home Assistant isn't connected, 502 when it fails |
+| GET    | `/api/agent/home-assistant/pipelines` | Home Assistant's Assist pipelines (`[{"id","name","voice"}]`), for choosing the one whose voice follows the personality. 409 when Home Assistant isn't connected, 502 when it fails |
 | GET    | `/api/timers`                 | Ziggy's timers, running and ended, with the server's time (`{"now", "timers": [{"id","label","message","due","created","ended"}]}`) |
 | DELETE | `/api/timers/{id}`            | Dismiss an ended timer (broadcast as a `timers` frame); 409 for a running one, 404 for an unknown id |
 | GET    | `/api/agent/reminders/lists`  | The connected Mac's Reminders lists (`[{"id","title"}]`), for choosing which ones Ziggy can use |
@@ -601,6 +607,17 @@ key" or "Not connected").
       announcement cuts off a conversation that is going on at that moment
       on the device. Without a device, timers still work and show on the
       display; Ziggy says they won't be announced.
+   7. **A voice for each personality (optional).** Under **Assistant →
+      Personality voices** (shown once Home Assistant is connected) choose the **Voice
+      pipeline** and paste an ElevenLabs voice ID for Ziggy and for Vikram,
+      then press **Save**. When a save changes the personality or its voice,
+      the app changes that pipeline's voice in Home Assistant. This changes
+      the voice of every voice device on the pipeline, and of timer
+      announcements. Leave a voice ID empty to keep the pipeline's voice for
+      that personality. Changing a pipeline needs an administrator's token,
+      so this doesn't work with the non-administrator user from step 1. If
+      Home Assistant refuses, the settings are still saved and admin shows
+      why the voice didn't change.
    **Shared lists (optional).** To let Ziggy read the grocery list (or any
    Apple Reminders list), add to it and check things off, run
    `reminders-bridge` on a Mac that stays on and is signed in to the iCloud
@@ -617,7 +634,13 @@ key" or "Not connected").
    Ziggy's talking animation back on questions asked aloud, so it starts with
    the speaker's audio (about 1–2 seconds with ElevenLabs; tune it by eye). With response
    streaming on, the speaker starts long replies before Ziggy has finished
-   writing them, so the delay may need retuning. (Connection changes
+   writing them, so the delay may need retuning. **Personality** picks who
+   answers: Ziggy, the pixel housemate, or Vikram, a cheerful call-centre
+   agent. Both answer to "Hey Ziggy", and a change applies from the next
+   question. Vikram does not live in the pixel room, so he does not talk
+   about Ziggy's outfit, hobbies, Biscuit, lamp or diary. The display
+   follows the setting: with Vikram, the assistant panel shows him at his
+   desk in a call centre. (Connection changes
    apply immediately and don't need Save.)
 6. **Home Assistant (voice).**
    - Install the **Webhook Conversation** integration via HACS (needs Home
@@ -639,6 +662,10 @@ key" or "Not connected").
    - The "Hey Ziggy" wake word is configured on the voice device / Home
      Assistant side; the app itself only hears audio through voiceprint
      (below), if you add it.
+   - The voice is the pipeline's text-to-speech voice (e.g. ElevenLabs).
+     The app sends only text. To give each **Personality** its own voice,
+     set the voice IDs under **Assistant → Personality voices** (step 7 above);
+     otherwise pick the voice for the pipeline in Home Assistant.
 
 **Knowing who's speaking (optional).** The `home-calendar-voiceprint` image
 sits between Home Assistant and the speech-to-text server (Wyoming, e.g.
@@ -664,7 +691,7 @@ it must be running for the pipeline to hear anything.
 
 There's no enrollment: Ziggy learns voices as people talk to him. After he's
 heard a new voice a few times he asks, once, who it is and remembers the
-answer. The admin **Voices** tab lists every voice with its recent clips to
+answer. The admin **Personality voices** tab lists every voice with its recent clips to
 listen to; name, rename, merge (when one person ended up as two voices) or
 delete them there. Ziggy can name a voice he doesn't know but never renames
 one, and never gives a voice a name another voice already has (merging is

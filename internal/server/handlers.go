@@ -24,14 +24,24 @@ func (s *Server) handlePutConfig(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid JSON: "+err.Error(), http.StatusBadRequest)
 		return
 	}
+	previous := s.cfg.Get()
 	saved, err := s.cfg.Replace(incoming)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	s.restartFetchers(saved)
+	if saved.Agent.Persona != previous.Agent.Persona {
+		s.refreshAgent()
+	}
 	s.applyRoomLights()
 	s.hub.Broadcast(Frame{Type: "config", Config: &saved})
+	// The save stands whatever Home Assistant says, so a voice that didn't
+	// change is reported after it.
+	if err := s.switchVoice(r.Context(), previous.Agent, saved.Agent); err != nil {
+		writeError(w, http.StatusBadGateway, "Saved, but Home Assistant didn't change the voice: "+sentence(err.Error())+" It will try again at the next save.")
+		return
+	}
 	writeJSON(w, http.StatusOK, saved)
 }
 

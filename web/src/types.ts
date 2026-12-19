@@ -106,12 +106,20 @@ export type AgentEffort =
   | "xhigh"
   | "max";
 
+/** Who the assistant is: Ziggy, the pixel housemate, or Vikram from the call centre. */
+export type AgentPersona = "ziggy" | "callcentre";
+
 export interface Agent {
   enabled: boolean;
   model: string;
   /** The model that invents Ziggy's new hobbies. */
   hobbyModel: string;
   effort: AgentEffort;
+  persona: AgentPersona;
+  /** ElevenLabs voice ids by persona; "" leaves the pipeline's voice as it is. */
+  personaVoices: Record<AgentPersona, string>;
+  /** Id of the Home Assistant Assist pipeline whose voice follows the persona; "" for none. */
+  voicePipeline: string;
   textInputEnabled: boolean;
   quietStart: string;
   quietEnd: string;
@@ -123,6 +131,13 @@ export interface Agent {
   roomLights: string[];
   /** Entity id of the Home Assistant voice device that says when a timer ends; "" for none. */
   announceDevice: string;
+}
+
+/** A Home Assistant Assist pipeline, with the text-to-speech voice it speaks in now. */
+export interface VoicePipeline {
+  id: string;
+  name: string;
+  voice: string;
 }
 
 /** A Home Assistant voice device (assist_satellite) that can announce timers. */

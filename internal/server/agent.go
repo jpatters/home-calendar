@@ -63,8 +63,9 @@ func (s *Server) newAgent(issuer, jokesURL string, timeout time.Duration) {
 }
 
 // refreshAgent rebuilds the agent's capabilities from the current
-// credentials: whether it has one, the Google Calendar client and the tools
-// that depend on it. It publishes an agent frame, and moves the lights watcher
+// credentials and personality: whether it has a credential, the Google
+// Calendar client and the tools that depend on it, and the diary, which only
+// a personality in the pixel room reads. It publishes an agent frame, and moves the lights watcher
 // to the current Home Assistant.
 func (s *Server) refreshAgent() {
 	s.credMu.Lock()
@@ -81,10 +82,12 @@ func (s *Server) refreshAgent() {
 		Memories: s.memories,
 		Voices:   s.voices,
 		Screen:   s.screen,
-		Diary:    s.diary,
 		Hobbies:  s.hobbies.List,
 		Timers:   s.timers,
 		Now:      s.now,
+	}
+	if agent.InRoom(s.cfg.Get()) {
+		deps.Diary = s.diary
 	}
 	if client := s.googleCalendarClient(); client != nil {
 		deps.Calendar = client

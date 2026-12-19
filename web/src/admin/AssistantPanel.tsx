@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import type { Agent, AgentAuth, AgentEffort } from "../types";
+import type { Agent, AgentAuth, AgentEffort, AgentPersona } from "../types";
 import { getAgentAuth } from "../api";
 import AnnounceDevice from "./AnnounceDevice";
+import PersonaVoices from "./PersonaVoices";
 import AssistantConnection from "./AssistantConnection";
 import ReminderLists from "./ReminderLists";
 import RoomLights from "./RoomLights";
@@ -12,6 +13,11 @@ interface Props {
 }
 
 const EFFORTS: AgentEffort[] = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
+
+const PERSONAS: { value: AgentPersona; label: string }[] = [
+  { value: "ziggy", label: "Ziggy (pixel housemate)" },
+  { value: "callcentre", label: "Vikram (call centre)" },
+];
 
 export default function AssistantPanel({ value, onChange }: Props) {
   const [auth, setAuth] = useState<AgentAuth | null>(null);
@@ -72,6 +78,14 @@ export default function AssistantPanel({ value, onChange }: Props) {
         />
       )}
       {auth?.homeAssistant.set && (
+        <PersonaVoices
+          homeURL={auth.homeAssistant.url}
+          pipeline={value.voicePipeline}
+          voices={value.personaVoices}
+          onChange={(voicePipeline, personaVoices) => onChange({ ...value, voicePipeline, personaVoices })}
+        />
+      )}
+      {auth?.homeAssistant.set && (
         <AnnounceDevice
           homeURL={auth.homeAssistant.url}
           value={value.announceDevice}
@@ -98,6 +112,18 @@ export default function AssistantPanel({ value, onChange }: Props) {
             onChange={(e) => onChange({ ...value, hobbyModel: e.target.value })}
           />
           <span className="hint">Invents a new hobby for Ziggy about once a week, overnight.</span>
+        </label>
+        <label>
+          <span>Personality</span>
+          <select
+            value={value.persona}
+            onChange={(e) => onChange({ ...value, persona: e.target.value as AgentPersona })}
+          >
+            {PERSONAS.map((p) => (
+              <option key={p.value} value={p.value}>{p.label}</option>
+            ))}
+          </select>
+          <span className="hint">Its voice is set under Personality voices once Home Assistant is connected.</span>
         </label>
         <label>
           <span>Reasoning effort</span>

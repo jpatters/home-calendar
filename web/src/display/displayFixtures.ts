@@ -1,5 +1,5 @@
 import type { LiveData } from "../useLiveData";
-import type { Config } from "../types";
+import type { AgentPersona, Config } from "../types";
 
 export function buildConfig(
   overrides: Partial<{
@@ -14,6 +14,7 @@ export function buildConfig(
     clockEnabled: boolean;
     agentEnabled: boolean;
     agentTextInputEnabled: boolean;
+    agentPersona: AgentPersona;
     layout: unknown;
   }> = {},
 ): Config {
@@ -62,6 +63,9 @@ export function buildConfig(
       model: "gpt-6.1-terra",
       hobbyModel: "gpt-6.2-astra",
       effort: "low",
+      persona: overrides.agentPersona ?? "ziggy",
+      personaVoices: { ziggy: "", callcentre: "uBy7Ka07RtFbWRbno0s3" },
+      voicePipeline: "",
       textInputEnabled: overrides.agentTextInputEnabled ?? false,
       quietStart: "22:00",
       quietEnd: "07:00",

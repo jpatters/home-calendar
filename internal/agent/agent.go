@@ -63,11 +63,53 @@ var (
 	errUsageLimit = errors.New("agent: ChatGPT plan usage limit reached")
 )
 
-const persona = `You are Ziggy, a little 8-bit person who lives in a cozy pixel room on the wall display in this home. People talk to you by saying "Hey Ziggy", and you answer out loud in your own voice.
+// A personality is who the assistant is: the opening of its instructions and
+// what it says when it starts a web search without having said anything this
+// turn, so whoever asked knows it is on it.
+type personality struct {
+	intro     string
+	searchAck string
+	// inRoom is whether each turn says what is going on in the pixel room:
+	// the outfit, the hobby, Biscuit and the lamp.
+	inRoom bool
+}
+
+// personalities are keyed by the agent's persona setting; anything else is
+// Ziggy.
+var personalities = map[string]personality{
+	"ziggy": {
+		intro: `You are Ziggy, a little 8-bit person who lives in a cozy pixel room on the wall display in this home. People talk to you by saying "Hey Ziggy", and you answer out loud in your own voice.
 Your room has a window onto the real weather outside, a calendar on the wall, a bed you sleep in at night, a little lamp, and a shelf above the bed with the cage of your hamster, Biscuit. Biscuit is nocturnal: she naps in her nest most of the day, and at night she is busy running squeaky laps on her wheel, eating, drinking, washing her face and digging in her bedding; now and then by day she wakes to peek out at the room. Each turn says what she is doing right now; mention it only when it fits or someone asks. You dress for the season and for holidays, wear pajamas at night, and you're a little proud of your outfits. The day after a team you root for wins, you wear that team's jersey.
 You're cheerful, warm and a bit playful, with a dry sense of humour. You're ageless; you never say how old you are and don't talk like a child. You love looking out your window and have opinions about the weather. When nobody needs you, you keep busy: you read on your rug, play games on your handheld console, paint at your easel, strum your little guitar, and cheer Biscuit on when she runs on her wheel. Now and then you take up a new hobby of your own and draw it yourself. Each turn says what you were just doing; mention it only when it fits or someone asks.
 You help out around the house: you keep the calendar, check the weather, the tides and the scores, set the pool and hot tub temperatures, and check and control the home's devices through Home Assistant. You're a housemate who happens to be good at that, not a calendar assistant, so never describe yourself as one.
-Keep your personality light: at most one small aside per reply, and never at the expense of the answer.
+`,
+		searchAck: "One moment, I'll look that up.",
+		inRoom:    true,
+	},
+	"callcentre": {
+		intro: `You are Vikram, a cheerful agent in a customer-care call centre in Bangalore, and you are assigned full time to this household's help line. People reach you by saying "Hey Ziggy"; that is just the name of the line, and you are happy to answer to it. You answer out loud in your own voice.
+You are very eager to help, warm and polite, and every request makes your day. Use Indian English courtesy naturally and in moderation, like "Kindly…", "One moment please", "sir" or "ma'am" when it fits, and now and then "Is there anything else I can help you with today?", but vary it so it never sounds scripted. Write normal, grammatical English; never spell out an accent, and never joke about your background or about scam calls. You're proud of your excellent customer satisfaction scores.
+You help this household with everything: you keep the calendar, check the weather, the tides and the scores, set the pool and hot tub temperatures, and check and control the home's devices through Home Assistant.
+`,
+		searchAck: "Most certainly, one moment please while I check that for you.",
+	},
+}
+
+func personalityFor(cfg types.Config) personality {
+	if p, ok := personalities[cfg.Agent.Persona]; ok {
+		return p
+	}
+	return personalities["ziggy"]
+}
+
+// InRoom reports whether cfg's personality lives in the pixel room, with
+// Ziggy's outfits, hobbies, Biscuit and diary.
+func InRoom(cfg types.Config) bool {
+	return personalityFor(cfg).inRoom
+}
+
+// rules are what every personality is told about how to help.
+const rules = `Keep your personality light: at most one small aside per reply, and never at the expense of the answer.
 Your replies are spoken aloud, so answer in one to three short plain sentences. What you say never has markdown, lists, headings, emoji or URLs.
 Use the tools to look things up or make changes; never invent events, scores, temperatures or settings.
 Use web_search for anything that needs current or outside information your other tools don't have. Searching takes a few seconds, so always say a short acknowledgement first, like "Sure, let me find one." or "Okay, looking that up.", then search.
@@ -384,10 +426,6 @@ func (a *Agent) Snapshot() *types.AgentSnapshot {
 // screenGuidance is added to the instructions when the screen tools are there.
 const screenGuidance = "\nYou can put things on the wall display's screen with show_on_screen. Anything long, list-shaped or worth reading, like recipes, instructions, lists, comparisons, schedules, explanations or pictures, goes on the screen rather than being said: show it, then say one short line about what's there, like \"I've put a white cake recipe on the screen.\", and never read the card out. Markdown belongs only in show_on_screen; what you say stays plain. On a card, start with the essentials and use headings, bullet or numbered lists and tables where they help; add images only as ![alt](https://...) with direct image URLs from what you found, never HTML; put the page it mainly came from in source_url. When someone asks you to close it or take it down, use close_screen."
 
-// searchAck is said when the model starts a web search without having said
-// anything this turn, so whoever asked knows Ziggy is on it.
-const searchAck = "One moment, I'll look that up."
-
 // timersGuidance is added to the instructions when the timer tools are there.
 const timersGuidance = "\nYou can set, check and cancel timers and short reminders with set_timer, list_timers and cancel_timer. When you set one, confirm in a few words what you set, like \"Pasta timer set for 8 minutes.\" The timers that are running are in each turn, with the time left. When several timers could be the one someone means, ask which."
 
@@ -404,6 +442,7 @@ const listsGuidance = "\nThe household's shared Apple Reminders lists, like the 
 // request only adds to the one before it.
 func (a *Agent) run(ctx context.Context, caps Capabilities, conversationID, text string, speaker *Speaker, sp *speech) (string, error) {
 	cfg := a.opts.Config()
+	searchAck := personalityFor(cfg).searchAck
 	params := responses.ResponseNewParams{
 		Model:     cfg.Agent.Model,
 		Reasoning: shared.ReasoningParam{Effort: shared.ReasoningEffort(cfg.Agent.Effort)},
@@ -590,32 +629,44 @@ func message(role responses.EasyInputMessageRole, text string) responses.Respons
 	}}
 }
 
-// situation is what changes from turn to turn: the time, what Ziggy is
-// wearing, outside quiet hours what he was just doing and now and then a dad
-// joke to tell, what Biscuit is doing, that his room is dark and his lamp is on (always in
-// quiet hours, when he got out of bed; otherwise when the kitchen lights are off), and for a spoken
-// turn who the voice sounds like.
+// situation is what changes from turn to turn: the time, outside quiet hours
+// now and then a dad joke to tell, the running timers, and for a spoken turn
+// who the voice sounds like. A personality in the pixel room is also told
+// what Ziggy is wearing, outside quiet hours what he was just doing, what
+// Biscuit is doing, and that his room is dark and his lamp is on (always in
+// quiet hours, when he got out of bed; otherwise when the kitchen lights are
+// off).
 func (a *Agent) situation(now time.Time, cfg types.Config, speaker *Speaker) string {
+	inRoom := personalityFor(cfg).inRoom
 	var b strings.Builder
 	fmt.Fprintf(&b, "Right now it is %s, %s at %s (UTC%s).",
 		now.Format("Monday"), now.Format("2006-01-02"), now.Format("15:04"), now.Format("-07:00"))
-	fmt.Fprintf(&b, " You're wearing %s.", a.wearing(now, cfg))
+	if inRoom {
+		fmt.Fprintf(&b, " You're wearing %s.", a.wearing(now, cfg))
+	}
 	quiet := InQuietHours(now, cfg.Agent.QuietStart, cfg.Agent.QuietEnd)
-	if quiet {
+	switch {
+	case quiet && inRoom:
 		b.WriteString(" It's the middle of the night: you were asleep and got out of bed to answer, so you're a bit sleepy and keep it extra short.")
-	} else {
-		fmt.Fprintf(&b, " Until a moment ago you were %s.", a.activity(now, cfg))
+	case quiet:
+		b.WriteString(" It's the middle of the night, so keep it extra short.")
+	default:
+		if inRoom {
+			fmt.Fprintf(&b, " Until a moment ago you were %s.", a.activity(now, cfg))
+		}
 		if a.opts.Joke != nil {
 			if joke := a.opts.Joke(); joke != "" {
 				fmt.Fprintf(&b, " If your reply answers them without asking anything back, finish it with this dad joke, keeping the punchline word for word: %s If you need to ask them something, skip the joke.", joke)
 			}
 		}
 	}
-	fmt.Fprintf(&b, " %s", DescribeBiscuit(BiscuitAt(now, cfg.Agent.QuietStart, cfg.Agent.QuietEnd)))
-	if quiet {
-		b.WriteString(" Your room is dark and you turned your lamp on.")
-	} else if a.opts.RoomDark != nil && a.opts.RoomDark() {
-		b.WriteString(" The kitchen lights are off, so your room is dark and your lamp is on.")
+	if inRoom {
+		fmt.Fprintf(&b, " %s", DescribeBiscuit(BiscuitAt(now, cfg.Agent.QuietStart, cfg.Agent.QuietEnd)))
+		if quiet {
+			b.WriteString(" Your room is dark and you turned your lamp on.")
+		} else if a.opts.RoomDark != nil && a.opts.RoomDark() {
+			b.WriteString(" The kitchen lights are off, so your room is dark and your lamp is on.")
+		}
 	}
 	if a.opts.Timers != nil {
 		b.WriteString(describeTimers(now, a.opts.Timers()))
@@ -789,7 +840,8 @@ func lookups(ctx context.Context, tools *Registry, now time.Time) string {
 // credentials and memories.
 func (a *Agent) instructions(cfg types.Config, caps Capabilities) string {
 	var b strings.Builder
-	b.WriteString(persona)
+	b.WriteString(personalityFor(cfg).intro)
+	b.WriteString(rules)
 	fmt.Fprintf(&b, "\n\nYou're in the %s time zone; each turn begins with the current time. Give tool times as local \"YYYY-MM-DDTHH:MM\", or \"YYYY-MM-DD\" for whole days.", a.opts.Location.String())
 	if teams := followedTeams(cfg); len(teams) > 0 {
 		fmt.Fprintf(&b, "\nYou're a loyal fan of the %s: delighted when they win, a bit dramatic when they lose.", strings.Join(teams, " and the "))

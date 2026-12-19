@@ -32,40 +32,40 @@ function sizes(api: DockviewApi) {
 
 test("a saved layout loads back at the sizes it was saved with", () => {
   const original = makeDock();
-  buildDefaultLayout(original, IDS);
+  buildDefaultLayout(original, IDS, null);
   original.getPanel("weather")!.group.api.setSize({ height: 180 });
   original.getPanel("calendar")!.group.api.setSize({ width: 800 });
   const saved = JSON.parse(JSON.stringify(serializeLayout(original)));
 
   const restored = makeDock();
-  applyLayout(restored, saved, IDS);
+  applyLayout(restored, saved, IDS, null);
 
   expect(sizes(restored)).toEqual(sizes(original));
 });
 
 test("a layout with a split inside the widget column loads back at its saved sizes", () => {
   const original = makeDock();
-  buildDefaultLayout(original, IDS);
+  buildDefaultLayout(original, IDS, null);
   original.getPanel("tide")!.api.moveTo({ group: original.getPanel("weather")!.group, position: "right" });
   original.getPanel("weather")!.group.api.setSize({ width: 120 });
   const saved = JSON.parse(JSON.stringify(serializeLayout(original)));
 
   const restored = makeDock();
-  applyLayout(restored, saved, IDS);
+  applyLayout(restored, saved, IDS, null);
 
   expect(sizes(restored)).toEqual(sizes(original));
 });
 
 test("saving and loading repeatedly does not drift", () => {
   let dock = makeDock();
-  buildDefaultLayout(dock, IDS);
+  buildDefaultLayout(dock, IDS, null);
   dock.getPanel("weather")!.group.api.setSize({ height: 200 });
   const first = sizes(dock);
 
   for (let i = 0; i < 5; i++) {
     const saved = JSON.parse(JSON.stringify(serializeLayout(dock)));
     dock = makeDock();
-    applyLayout(dock, saved, IDS);
+    applyLayout(dock, saved, IDS, null);
   }
 
   expect(sizes(dock)).toEqual(first);
