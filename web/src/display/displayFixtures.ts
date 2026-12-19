@@ -62,6 +62,7 @@ export function buildConfig(
       model: "gpt-6.1-terra",
       hobbyModel: "gpt-6.2-astra",
       effort: "low",
+      persona: "ziggy",
       textInputEnabled: overrides.agentTextInputEnabled ?? false,
       quietStart: "22:00",
       quietEnd: "07:00",

@@ -106,12 +106,16 @@ export type AgentEffort =
   | "xhigh"
   | "max";
 
+/** Who the assistant is: Ziggy, the pixel housemate, or Vikram from the call centre. */
+export type AgentPersona = "ziggy" | "callcentre";
+
 export interface Agent {
   enabled: boolean;
   model: string;
   /** The model that invents Ziggy's new hobbies. */
   hobbyModel: string;
   effort: AgentEffort;
+  persona: AgentPersona;
   textInputEnabled: boolean;
   quietStart: string;
   quietEnd: string;

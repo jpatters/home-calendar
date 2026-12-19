@@ -617,7 +617,11 @@ key" or "Not connected").
    Ziggy's talking animation back on questions asked aloud, so it starts with
    the speaker's audio (about 1–2 seconds with ElevenLabs; tune it by eye). With response
    streaming on, the speaker starts long replies before Ziggy has finished
-   writing them, so the delay may need retuning. (Connection changes
+   writing them, so the delay may need retuning. **Personality** picks who
+   answers: Ziggy, the pixel housemate, or Vikram, a cheerful call-centre
+   agent. Both answer to "Hey Ziggy", and a change applies from the next
+   question. Vikram does not live in the pixel room, so he does not talk
+   about Ziggy's outfit, hobbies, Biscuit, lamp or diary. (Connection changes
    apply immediately and don't need Save.)
 6. **Home Assistant (voice).**
    - Install the **Webhook Conversation** integration via HACS (needs Home
@@ -639,6 +643,10 @@ key" or "Not connected").
    - The "Hey Ziggy" wake word is configured on the voice device / Home
      Assistant side; the app itself only hears audio through voiceprint
      (below), if you add it.
+   - The voice is the pipeline's text-to-speech voice (e.g. ElevenLabs).
+     The app sends only text, so the **Personality** setting changes the
+     words, not the voice or accent. For a different voice, pick another
+     voice for the pipeline in Home Assistant.
 
 **Knowing who's speaking (optional).** The `home-calendar-voiceprint` image
 sits between Home Assistant and the speech-to-text server (Wyoming, e.g.

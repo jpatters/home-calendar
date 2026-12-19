@@ -12,6 +12,7 @@ function agentConfig(overrides: Partial<Agent> = {}): Agent {
     model: "gpt-6.1-terra",
     hobbyModel: "gpt-6.2-astra",
     effort: "low",
+    persona: "ziggy",
     textInputEnabled: false,
     quietStart: "22:00",
     quietEnd: "07:00",
@@ -181,6 +182,11 @@ describe("AssistantPanel", () => {
       { effort: "high" },
     ],
     [
+      "the personality",
+      () => fireEvent.change(screen.getByRole("combobox", { name: /personality/i }), { target: { value: "callcentre" } }),
+      { persona: "callcentre" },
+    ],
+    [
       "quiet hours start",
       () => fireEvent.change(screen.getByLabelText(/quiet hours start/i), { target: { value: "21:30" } }),
       { quietStart: "21:30" },
@@ -221,11 +227,21 @@ describe("AssistantPanel", () => {
     ]);
   });
 
+  test("offers Ziggy and Vikram as personalities", () => {
+    renderPanel();
+    const select = screen.getByRole("combobox", { name: /personality/i }) as HTMLSelectElement;
+    expect(Array.from(select.options).map((o) => [o.value, o.text])).toEqual([
+      ["ziggy", "Ziggy (pixel housemate)"],
+      ["callcentre", "Vikram (call centre)"],
+    ]);
+  });
+
   test("shows the saved settings", () => {
-    renderPanel(agentConfig({ model: "gpt-x", hobbyModel: "gpt-y", effort: "medium", quietStart: "23:00", quietEnd: "08:00" }));
+    renderPanel(agentConfig({ model: "gpt-x", hobbyModel: "gpt-y", effort: "medium", persona: "callcentre", quietStart: "23:00", quietEnd: "08:00" }));
     expect((screen.getByRole("textbox", { name: /^model$/i }) as HTMLInputElement).value).toBe("gpt-x");
     expect((screen.getByRole("textbox", { name: /hobby model/i }) as HTMLInputElement).value).toBe("gpt-y");
     expect((screen.getByRole("combobox", { name: /reasoning effort/i }) as HTMLSelectElement).value).toBe("medium");
+    expect((screen.getByRole("combobox", { name: /personality/i }) as HTMLSelectElement).value).toBe("callcentre");
     expect((screen.getByLabelText(/quiet hours start/i) as HTMLInputElement).value).toBe("23:00");
     expect((screen.getByLabelText(/quiet hours end/i) as HTMLInputElement).value).toBe("08:00");
   });

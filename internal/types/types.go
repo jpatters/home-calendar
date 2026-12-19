@@ -79,7 +79,10 @@ type Agent struct {
 	Model   string `json:"model"`
 	Effort  string `json:"effort"`
 	// HobbyModel is the model Ziggy invents new hobbies with.
-	HobbyModel       string `json:"hobbyModel"`
+	HobbyModel string `json:"hobbyModel"`
+	// Persona picks who the assistant is: "ziggy", the pixel housemate, or
+	// "callcentre", Vikram from the call centre.
+	Persona          string `json:"persona"`
 	TextInputEnabled bool   `json:"textInputEnabled"`
 	QuietStart       string `json:"quietStart"`
 	QuietEnd         string `json:"quietEnd"`
@@ -391,6 +394,7 @@ func DefaultConfig() Config {
 			Model:      "gpt-6.1-terra",
 			Effort:     "low",
 			HobbyModel: "gpt-6.2-astra",
+			Persona:    "ziggy",
 			QuietStart: "22:00",
 			QuietEnd:   "07:00",
 		},

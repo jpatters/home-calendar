@@ -24,12 +24,16 @@ func (s *Server) handlePutConfig(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid JSON: "+err.Error(), http.StatusBadRequest)
 		return
 	}
+	previous := s.cfg.Get()
 	saved, err := s.cfg.Replace(incoming)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	s.restartFetchers(saved)
+	if saved.Agent.Persona != previous.Agent.Persona {
+		s.refreshAgent()
+	}
 	s.applyRoomLights()
 	s.hub.Broadcast(Frame{Type: "config", Config: &saved})
 	writeJSON(w, http.StatusOK, saved)

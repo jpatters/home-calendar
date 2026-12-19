@@ -211,6 +211,8 @@ var validEfforts = map[string]struct{}{
 	"none": {}, "minimal": {}, "low": {}, "medium": {}, "high": {}, "xhigh": {}, "max": {},
 }
 
+var validPersonas = map[string]struct{}{"ziggy": {}, "callcentre": {}}
+
 func normalizeAgent(cur, def types.Agent) types.Agent {
 	cur.Model = strings.TrimSpace(cur.Model)
 	if cur.Model == "" {
@@ -222,6 +224,9 @@ func normalizeAgent(cur, def types.Agent) types.Agent {
 	}
 	if _, ok := validEfforts[cur.Effort]; !ok {
 		cur.Effort = def.Effort
+	}
+	if _, ok := validPersonas[cur.Persona]; !ok {
+		cur.Persona = def.Persona
 	}
 	if !validClock(cur.QuietStart) {
 		cur.QuietStart = def.QuietStart
