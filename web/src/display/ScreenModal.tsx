@@ -64,15 +64,6 @@ const COMPONENTS: Components = {
   ),
 };
 
-function hostname(source: string | undefined): string | null {
-  if (!source) return null;
-  try {
-    return new URL(source).hostname.replace(/^www\./, "") || null;
-  } catch {
-    return null;
-  }
-}
-
 export default function ScreenModal({ card, onClose }: Props) {
   // Kept in a ref so the document listener survives the parent re-rendering
   // with a new handler on every live frame.
@@ -88,8 +79,6 @@ export default function ScreenModal({ card, onClose }: Props) {
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, []);
-
-  const host = hostname(card.source);
 
   return (
     <div className="modal-backdrop screen-backdrop">
@@ -111,7 +100,6 @@ export default function ScreenModal({ card, onClose }: Props) {
             {card.markdown}
           </Markdown>
         </div>
-        {host && <div className="screen-footer">Source: {host}</div>}
       </div>
     </div>
   );

@@ -18,7 +18,7 @@ import (
 
 var screenNow = time.Date(2026, 11, 29, 18, 4, 0, 0, time.UTC)
 
-const whiteCake = `{"title":"White cake","markdown":"## Ingredients\n- 2 cups flour","source_url":"https://example.com/white-cake"}`
+const whiteCake = `{"title":"White cake","markdown":"## Ingredients\n- 2 cups flour"}`
 
 // screenApp is agentApp on a server whose clock reads screenNow.
 func screenApp(t *testing.T, openaiURL string) *httptest.Server {
@@ -55,8 +55,8 @@ func closeScreenRequest(t *testing.T, app *httptest.Server) int {
 
 func wantWhiteCake(t *testing.T, card *types.ScreenCard) {
 	t.Helper()
-	want := types.ScreenCard{Title: "White cake", Markdown: "## Ingredients\n- 2 cups flour", Source: "https://example.com/white-cake", At: screenNow}
-	if card == nil || card.Title != want.Title || card.Markdown != want.Markdown || card.Source != want.Source || !card.At.Equal(want.At) {
+	want := types.ScreenCard{Title: "White cake", Markdown: "## Ingredients\n- 2 cups flour", At: screenNow}
+	if card == nil || card.Title != want.Title || card.Markdown != want.Markdown || !card.At.Equal(want.At) {
 		t.Errorf("card = %+v, want %+v", card, want)
 	}
 }
@@ -268,7 +268,7 @@ func TestATurnThatFailsAfterShowingACardSaysItsOnTheScreen(t *testing.T) {
 }
 
 func TestATurnThatFailsAfterACardWasRefusedApologises(t *testing.T) {
-	app := failingApp(t, showingThenFailing(t, `{"title":" ","markdown":"- flour","source_url":null}`, true).URL)
+	app := failingApp(t, showingThenFailing(t, `{"title":" ","markdown":"- flour"}`, true).URL)
 
 	_, body := postConverse(t, app, `{"conversation_id":"c","query":"Find me a white cake recipe"}`)
 

@@ -31,7 +31,6 @@ afterEach(() => {
 const card: ScreenCard = {
   title: "White cake",
   markdown: "- flour",
-  source: "https://example.com/cake",
   at: "2026-11-29T15:00:00Z",
 };
 

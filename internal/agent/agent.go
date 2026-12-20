@@ -127,7 +127,7 @@ Each memory is one short sentence: one about a person names them, and one about 
 You learn the household's voices as people talk to you, and a spoken turn says whose voice it sounds like, when you can tell. Use someone's name only when the turn says it's them, and never guess who's speaking from what they say. When a voice you don't have a name for tells you who they are, save their name with name_voice. You can't rename a voice that already has a name: if someone says you've got them wrong, say sorry and that a grown-up can fix it in the calendar's settings.`
 
 // Options configures an Agent. Zero values for Now, Location and Timeout fall
-// back to time.Now, time.Local and 25 seconds.
+// back to time.Now, time.Local and 55 seconds.
 type Options struct {
 	// Token returns the bearer credential for each model request: a ChatGPT
 	// access token or an OpenAI API key. "" means no credential.
@@ -355,6 +355,8 @@ type speech struct {
 	shown     string
 	// onScreen is set once a card has been put on the screen this turn.
 	onScreen bool
+	// sources takes web sources out of what is said.
+	sources citations
 }
 
 func (sp *speech) write(itemID, delta string) {
@@ -365,6 +367,14 @@ func (sp *speech) write(itemID, delta string) {
 		delta = " " + delta
 	}
 	sp.item = itemID
+	sp.say(sp.sources.write(delta))
+}
+
+// say passes on text that is known to be part of the reply.
+func (sp *speech) say(delta string) {
+	if delta == "" {
+		return
+	}
 	sp.said.WriteString(delta)
 	sp.paused = false
 	if sp.onText != nil {
@@ -388,6 +398,7 @@ func (sp *speech) write(itemID, delta string) {
 // the last thing said was already followed by a pause. The pause is not
 // part of what Ziggy said.
 func (sp *speech) pause() {
+	sp.say(sp.sources.flush())
 	if sp.paused || sp.said.Len() == 0 {
 		return
 	}
@@ -403,7 +414,10 @@ func (sp *speech) toolRan() {
 	sp.talkAt, sp.published, sp.shown = time.Time{}, time.Time{}, ""
 }
 
-func (sp *speech) reply() string { return strings.TrimSpace(sp.said.String()) }
+func (sp *speech) reply() string {
+	sp.say(sp.sources.flush())
+	return strings.TrimSpace(sp.said.String())
+}
 
 // finish publishes the whole reply, unless it already has been.
 func (sp *speech) finish(reply string) {
@@ -424,7 +438,7 @@ func (a *Agent) Snapshot() *types.AgentSnapshot {
 }
 
 // screenGuidance is added to the instructions when the screen tools are there.
-const screenGuidance = "\nYou can put things on the wall display's screen with show_on_screen. Anything long, list-shaped or worth reading, like recipes, instructions, lists, comparisons, schedules, explanations or pictures, goes on the screen rather than being said: show it, then say one short line about what's there, like \"I've put a white cake recipe on the screen.\", and never read the card out. Markdown belongs only in show_on_screen; what you say stays plain. On a card, start with the essentials and use headings, bullet or numbered lists and tables where they help; add images only as ![alt](https://...) with direct image URLs from what you found, never HTML; put the page it mainly came from in source_url. When someone asks you to close it or take it down, use close_screen."
+const screenGuidance = "\nYou can put things on the wall display's screen with show_on_screen. Anything long, list-shaped or worth reading, like recipes, instructions, lists, comparisons, schedules, explanations or pictures, goes on the screen rather than being said: show it, then say one short line about what's there, like \"I've put a white cake recipe on the screen.\", and never read the card out. Markdown belongs only in show_on_screen; what you say stays plain. On a card, start with the essentials and use headings, bullet or numbered lists and tables where they help; add images only as ![alt](https://...) with direct image URLs from what you found, never HTML. When someone asks you to close it or take it down, use close_screen."
 
 // timersGuidance is added to the instructions when the timer tools are there.
 const timersGuidance = "\nYou can set, check and cancel timers and short reminders with set_timer, list_timers and cancel_timer. When you set one, confirm in a few words what you set, like \"Pasta timer set for 8 minutes.\" The timers that are running are in each turn, with the time left. When several timers could be the one someone means, ask which."

@@ -46,8 +46,8 @@ func screenDeps(t *testing.T) (tools.Deps, *wallScreen) {
 	return d, screen
 }
 
-func cardArgs(title, markdown string, source any) string {
-	b, _ := json.Marshal(map[string]any{"title": title, "markdown": markdown, "source_url": source})
+func cardArgs(title, markdown string) string {
+	b, _ := json.Marshal(map[string]any{"title": title, "markdown": markdown})
 	return string(b)
 }
 
@@ -59,32 +59,33 @@ func isSentence(s string) bool {
 func TestShowOnScreenPutsTheCardOnTheDisplay(t *testing.T) {
 	d, screen := screenDeps(t)
 
-	out := mustCall(t, d, "show_on_screen", cardArgs("White cake", "## Ingredients\n- 2 cups flour", "https://example.com/white-cake"))
+	out := mustCall(t, d, "show_on_screen", cardArgs("White cake", "## Ingredients\n- 2 cups flour"))
 
 	if out != `{"shown":true}` {
 		t.Errorf("result = %s, want shown", out)
 	}
 	got := screen.shown()
-	if got == nil || got.Title != "White cake" || got.Markdown != "## Ingredients\n- 2 cups flour" || got.Source != "https://example.com/white-cake" {
-		t.Errorf("card = %+v, want the title, markdown and source", got)
+	if got == nil || got.Title != "White cake" || got.Markdown != "## Ingredients\n- 2 cups flour" {
+		t.Errorf("card = %+v, want the title and markdown", got)
 	}
 }
 
-func TestShowOnScreenWithoutASourceShowsNone(t *testing.T) {
+func TestShowOnScreenLeavesOutSourcesButKeepsLinksAndPictures(t *testing.T) {
 	d, screen := screenDeps(t)
 
-	mustCall(t, d, "show_on_screen", cardArgs("Chores", "- dishes", nil))
+	mustCall(t, d, "show_on_screen", cardArgs("White cake", "Bake at 350°F ([sallysbakingaddiction.com](https://sallysbakingaddiction.com/white-cake/?utm_source=openai)) until golden ([a.com](https://a.com/x), [Cake (baking)](https://en.wikipedia.org/wiki/Cake_(baking))).\uE200cite\uE202turn0search0\uE201\n\n![White cake](https://example.com/cake.jpg)\n\nSee [the full recipe](https://example.com/recipe)."))
 
-	if got := screen.shown(); got == nil || got.Source != "" {
-		t.Errorf("card = %+v, want one with no source", got)
+	want := "Bake at 350°F until golden.\n\n![White cake](https://example.com/cake.jpg)\n\nSee [the full recipe](https://example.com/recipe)."
+	if got := screen.shown(); got == nil || got.Markdown != want {
+		t.Errorf("card = %+v, want markdown %q", got, want)
 	}
 }
 
 func TestShowOnScreenReplacesTheCardAlreadyThere(t *testing.T) {
 	d, screen := screenDeps(t)
 
-	mustCall(t, d, "show_on_screen", cardArgs("First", "one", nil))
-	mustCall(t, d, "show_on_screen", cardArgs("Second", "two", nil))
+	mustCall(t, d, "show_on_screen", cardArgs("First", "one"))
+	mustCall(t, d, "show_on_screen", cardArgs("Second", "two"))
 
 	if got := screen.shown(); got == nil || got.Title != "Second" {
 		t.Errorf("card = %+v, want the second", got)
@@ -93,8 +94,9 @@ func TestShowOnScreenReplacesTheCardAlreadyThere(t *testing.T) {
 
 func TestShowOnScreenRefusesACardWithNothingToShow(t *testing.T) {
 	for name, args := range map[string]string{
-		"blank title":    cardArgs("  ", "- dishes", nil),
-		"blank markdown": cardArgs("Chores", " \n ", nil),
+		"blank title":    cardArgs("  ", "- dishes"),
+		"blank markdown": cardArgs("Chores", " \n "),
+		"only a source":  cardArgs("Chores", " ([chores.example](https://chores.example/list))"),
 	} {
 		t.Run(name, func(t *testing.T) {
 			d, screen := screenDeps(t)
@@ -114,7 +116,7 @@ func TestShowOnScreenRefusesACardWithNothingToShow(t *testing.T) {
 func TestShowOnScreenRefusesMarkdownOver12KB(t *testing.T) {
 	d, screen := screenDeps(t)
 
-	err := mustFail(t, d, "show_on_screen", cardArgs("Too long", strings.Repeat("a", 12<<10+1), nil))
+	err := mustFail(t, d, "show_on_screen", cardArgs("Too long", strings.Repeat("a", 12<<10+1)))
 
 	if !isSentence(err.Error()) || !strings.Contains(err.Error(), "12 KB") {
 		t.Errorf("err = %q, want a sentence naming the 12 KB limit", err)
@@ -122,19 +124,23 @@ func TestShowOnScreenRefusesMarkdownOver12KB(t *testing.T) {
 	if got := screen.shown(); got != nil {
 		t.Errorf("card shown with %d bytes of markdown, want none", len(got.Markdown))
 	}
-	mustCall(t, d, "show_on_screen", cardArgs("Just fits", strings.Repeat("a", 12<<10), nil))
+	mustCall(t, d, "show_on_screen", cardArgs("Just fits", strings.Repeat("a", 12<<10)))
 	if got := screen.shown(); got == nil {
 		t.Error("a card of exactly 12 KB wasn't shown")
 	}
+	mustCall(t, d, "show_on_screen", cardArgs("Fits without its source", strings.Repeat("a", 12<<10)+" ([a.com](https://a.com/x))"))
+	if got := screen.shown(); got == nil || got.Title != "Fits without its source" {
+		t.Error("a card of 12 KB plus its source wasn't shown")
+	}
 }
 
-func TestShowOnScreenTrimsTheTitleAndSource(t *testing.T) {
+func TestShowOnScreenTrimsTheTitle(t *testing.T) {
 	d, screen := screenDeps(t)
 
-	mustCall(t, d, "show_on_screen", cardArgs("  White cake \n", "- flour", " https://example.com/white-cake\t"))
+	mustCall(t, d, "show_on_screen", cardArgs("  White cake \n", "- flour"))
 
-	if got := screen.shown(); got == nil || got.Title != "White cake" || got.Source != "https://example.com/white-cake" {
-		t.Errorf("card = %+v, want the title and source trimmed", got)
+	if got := screen.shown(); got == nil || got.Title != "White cake" {
+		t.Errorf("card = %+v, want the title trimmed", got)
 	}
 }
 
@@ -155,7 +161,7 @@ func TestShowOnScreenAsksForConciseCards(t *testing.T) {
 
 func TestCloseScreenTakesTheCardDown(t *testing.T) {
 	d, screen := screenDeps(t)
-	mustCall(t, d, "show_on_screen", cardArgs("Chores", "- dishes", nil))
+	mustCall(t, d, "show_on_screen", cardArgs("Chores", "- dishes"))
 
 	out := mustCall(t, d, "close_screen", `{}`)
 

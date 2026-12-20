@@ -433,8 +433,6 @@ export interface DiaryEntry {
 export interface ScreenCard {
   title: string;
   markdown: string;
-  /** URL of the page the card came from. */
-  source?: string;
   at: string;
 }
 

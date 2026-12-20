@@ -57,7 +57,7 @@ func searchedAndAnswered(id, query, answer string) scripted {
 	}}
 }
 
-const cardArgs = `{"title":"White cake","markdown":"## Ingredients\n- flour","source_url":null}`
+const cardArgs = `{"title":"White cake","markdown":"## Ingredients\n- flour"}`
 
 func TestWebSearchIsOfferedBesideTheToolNamespaceWithTheHouseholdsTimeZone(t *testing.T) {
 	fake := newFakeOpenAI(t, text("resp_1", "ok"), text("resp_2", "ok"))
