@@ -117,14 +117,14 @@ func TestEachStretchOfTextBeforeAToolGetsItsOwnPause(t *testing.T) {
 
 func TestNoPauseInAReplyWithoutTools(t *testing.T) {
 	var e events
-	fake := newFakeOpenAI(t, written("resp_1", "It is ", "sunny."))
+	fake := newFakeOpenAI(t, written("resp_1", "It is", " sunny."))
 	a, _ := newAgent(t, fake, nil)
 
 	if _, err := spokenTurn(t, a, &e); err != nil {
 		t.Fatalf("ConverseSpoken: %v", err)
 	}
 
-	e.want(t, "text:It is ", "text:sunny.")
+	e.want(t, "text:It is", "text: sunny.")
 }
 
 // holdUntilPause makes the model's stream wait, after the event that starts a

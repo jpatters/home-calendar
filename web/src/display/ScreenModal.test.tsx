@@ -25,7 +25,6 @@ function card(overrides: Partial<ScreenCard> = {}): ScreenCard {
   return {
     title: "White cake",
     markdown: "## Ingredients\n\n- 2 cups flour\n- 1 cup sugar\n",
-    source: "https://www.sallysbakingaddiction.com/white-cake/",
     at: "2026-11-29T15:00:00Z",
     ...overrides,
   };
@@ -163,18 +162,6 @@ describe("Display screen card", () => {
   test("the card is a modal dialog", () => {
     render(<Display live={showing(card())} />);
     expect(screen.getByRole("dialog").getAttribute("aria-modal")).toBe("true");
-  });
-
-  test("shows the source's hostname as plain text", () => {
-    render(<Display live={showing(card())} />);
-    const dialog = screen.getByRole("dialog");
-    expect(dialog.textContent).toContain("Source: sallysbakingaddiction.com");
-    expect(dialog.querySelector("a")).toBeNull();
-  });
-
-  test("a card without a source shows no source line", () => {
-    render(<Display live={showing(card({ source: undefined }))} />);
-    expect(screen.getByRole("dialog").textContent).not.toContain("Source:");
   });
 
   test("tapping the close button hides the card and closes it on the server", () => {

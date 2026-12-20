@@ -866,6 +866,22 @@ func TestAStreamedQuestionKeepsTheVoiceDeviceListening(t *testing.T) {
 	}
 }
 
+// Web search answers end with their source, which isn't read out and doesn't
+// stop a question from keeping the device listening.
+func TestAStreamedQuestionWithASourceIsSpokenWithoutItAndKeepsListening(t *testing.T) {
+	openai, release := writingResponses(t, "Want their hours? ", "([bakery.example](https://bakery.example/hours?utm_source=openai))")
+	app := agentApp(t, true, "sk-test", openai.URL)
+
+	lines := postConverseWhileWriting(t, app, release, `{"conversation_id":"c","query":"Is the bakery open?","device_id":"echo","stream":true}`)
+
+	if got := spokenText(lines); strings.TrimSpace(got) != "Want their hours?" {
+		t.Errorf("streamed items = %q, want the question without its source", got)
+	}
+	if end := lines[len(lines)-1]; end["type"] != "end" || end["continue_conversation"] != true {
+		t.Errorf("stream end = %v, want an end that keeps listening for the answer", end)
+	}
+}
+
 // Home Assistant waits for more than 60 characters before it starts speaking
 // a streamed reply, so the first piece is made long enough (with spaces,
 // which aren't spoken) for it to start straight away, even when Ziggy says a

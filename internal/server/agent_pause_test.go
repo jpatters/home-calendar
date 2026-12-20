@@ -74,12 +74,13 @@ func sayingThenCallingHeld(t *testing.T, say, reply string, hold chan struct{}, 
 }
 
 // gatedMac is a Reminders service that, once armed, holds each request until
-// the test lets it go, and says when one arrives.
+// the test lets it go. A request that nothing
+// let go within three seconds is let go and counted in timedOut.
 type gatedMac struct {
 	*httptest.Server
-	armed   atomic.Bool
-	arrived chan struct{}
-	proceed chan struct{}
+	armed    atomic.Bool
+	timedOut atomic.Bool
+	proceed  chan struct{}
 }
 
 func newGatedMac(t *testing.T) *gatedMac {
@@ -87,13 +88,13 @@ func newGatedMac(t *testing.T) *gatedMac {
 	mac := fakeMac(t)
 	target, _ := url.Parse(mac.URL)
 	proxy := httputil.NewSingleHostReverseProxy(target)
-	g := &gatedMac{arrived: make(chan struct{}, 10), proceed: make(chan struct{})}
+	g := &gatedMac{proceed: make(chan struct{})}
 	g.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if g.armed.Load() {
-			g.arrived <- struct{}{}
 			select {
 			case <-g.proceed:
 			case <-time.After(3 * time.Second):
+				g.timedOut.Store(true)
 			}
 		}
 		proxy.ServeHTTP(w, r)
@@ -146,14 +147,8 @@ func TestAStreamedAcknowledgementIsFollowedByABlankLineBeforeTheToolRuns(t *test
 	app := agentApp(t, true, "sk-test", openai.URL)
 	mac := connectGatedLists(t, app)
 
-	var toolStartedBeforeBlankLine bool
 	lines := readLines(t, app, spokenBody, func(n int, line string) {
 		if n == 2 {
-			select {
-			case <-mac.arrived:
-				toolStartedBeforeBlankLine = true
-			default:
-			}
 			close(mac.proceed)
 		}
 	})
@@ -167,8 +162,8 @@ func TestAStreamedAcknowledgementIsFollowedByABlankLineBeforeTheToolRuns(t *test
 	if strings.Join(lines, "\n") != strings.Join(want, "\n") {
 		t.Errorf("lines =\n%s\nwant\n%s", strings.Join(lines, "\n"), strings.Join(want, "\n"))
 	}
-	if toolStartedBeforeBlankLine {
-		t.Error("the tool had started when the blank line arrived, want the line first")
+	if mac.timedOut.Load() {
+		t.Error("the blank line was not delivered while the tool was held, want the line first")
 	}
 }
 

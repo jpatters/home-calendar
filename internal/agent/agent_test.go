@@ -1701,7 +1701,7 @@ func TestConverseSpeaksWhatTheModelSaysBeforeCallingATool(t *testing.T) {
 
 func TestConversePublishesTheReplyAsItIsWrittenFromWhenTalkingStarted(t *testing.T) {
 	release := make(chan struct{})
-	turn := written("resp_1", "It is ", "sunny.")
+	turn := written("resp_1", "It is", " sunny.")
 	turn.holdAfter, turn.release = 2, release
 	fake := newFakeOpenAI(t, turn)
 	var clk *clock
@@ -1740,7 +1740,7 @@ func TestConversePublishesTheReplyAsItIsWrittenFromWhenTalkingStarted(t *testing
 		t.Fatalf("talking states = %+v, want the reply published as it was written and when done", talking)
 	}
 	first, last := talking[0], talking[len(talking)-1]
-	if first.Reply != "It is " || !first.At.After(thinkingAt) {
+	if first.Reply != "It is" || !first.At.After(thinkingAt) {
 		t.Errorf("first talking state = %q at %v, want the text written so far, dated after thinking began at %v", first.Reply, first.At, thinkingAt)
 	}
 	if last.Reply != "It is sunny." || !last.At.Equal(first.At) {

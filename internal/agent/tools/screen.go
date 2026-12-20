@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"errors"
+	"regexp"
 	"strings"
 
 	"github.com/jpatters/home-calendar/internal/agent"
@@ -19,10 +20,14 @@ type Screen interface {
 // maxCardMarkdown bounds a card's markdown.
 const maxCardMarkdown = 12 << 10
 
+// citation matches the sources web search writes into its answers: inline,
+// like " ([site](https://...))" or " ([a](u), [b](v))", where a URL may
+// hold one level of brackets, or as private-use markers.
+var citation = regexp.MustCompile(`\s*\((?:\[[^\]\n]*\]\([^()\s]*(?:\([^()\s]*\)[^()\s]*)*\)[,; ]*)+\)|\x{E200}[^\x{E201}]*\x{E201}`)
+
 type showOnScreenArgs struct {
-	Title     string  `json:"title"`
-	Markdown  string  `json:"markdown"`
-	SourceURL *string `json:"source_url"`
+	Title    string `json:"title"`
+	Markdown string `json:"markdown"`
 }
 
 func showOnScreen(d Deps) agent.Tool {
@@ -30,25 +35,21 @@ func showOnScreen(d Deps) agent.Tool {
 		name:        "show_on_screen",
 		description: "Show something on the wall display as a large card people can read and scroll, replacing any card already there: recipes, instructions, lists, comparisons, schedules, explanations or pictures. It stays up until someone closes it.",
 		schema: object(map[string]any{
-			"title":      prop("string", "A short title for the card."),
-			"markdown":   prop("string", "What the card shows, in markdown, kept concise: the essentials first, with headings, bullet or numbered lists and tables where they help. Images only as ![alt](https://...) with direct image URLs from what you found; no HTML. At most 12 KB."),
-			"source_url": nullable("string", "The web page the card mainly came from, or null."),
+			"title":    prop("string", "A short title for the card."),
+			"markdown": prop("string", "What the card shows, in markdown, kept concise: the essentials first, with headings, bullet or numbered lists and tables where they help. Images only as ![alt](https://...) with direct image URLs from what you found; no HTML. At most 12 KB."),
 		}),
 		fn: func(ctx context.Context, a showOnScreenArgs) (any, error) {
 			title := strings.TrimSpace(a.Title)
+			markdown := citation.ReplaceAllString(a.Markdown, "")
 			switch {
 			case title == "":
 				return nil, errors.New("The card needs a title.")
-			case strings.TrimSpace(a.Markdown) == "":
+			case strings.TrimSpace(markdown) == "":
 				return nil, errors.New("The card needs something to show.")
-			case len(a.Markdown) > maxCardMarkdown:
+			case len(markdown) > maxCardMarkdown:
 				return nil, errors.New("That's too much for one card; keep it concise and under 12 KB.")
 			}
-			card := types.ScreenCard{Title: title, Markdown: a.Markdown}
-			if a.SourceURL != nil {
-				card.Source = strings.TrimSpace(*a.SourceURL)
-			}
-			d.Screen.Show(card)
+			d.Screen.Show(types.ScreenCard{Title: title, Markdown: markdown})
 			return map[string]bool{"shown": true}, nil
 		},
 	}
